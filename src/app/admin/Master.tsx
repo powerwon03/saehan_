@@ -62,13 +62,21 @@ export default function Master({ act, refresh, say, me }: TabProps) {
           <h2 style={{ fontSize: 17, marginBottom: 8 }}>라인 · 고정 자리</h2>
           <div className="table-scroll">
             <table className="grid">
-              <thead><tr><th>코드</th><th>이름</th><th>종류</th><th>기본 인원</th><th>우선</th><th style={{ width: 70 }} /></tr></thead>
+              <thead><tr><th>코드</th><th>이름</th><th>종류</th><th>기본 인원</th><th title="어려운 라인은 같은 사람이 계속 서지 않게 돌아가며 배정합니다">어려운 라인</th><th style={{ width: 70 }} /></tr></thead>
               <tbody>
                 {posts.map((p: Any) => (
                   <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
                     <td><strong>{p.code}</strong></td><td>{p.name}</td>
                     <td>{p.kind === 'line' ? (p.unmanned ? '라인 (무인)' : '라인') : `고정 · ${p.role}`}{!p.active && ' · 중지'}</td>
-                    <td>{p.defaultNeed}</td><td>{p.priority}</td>
+                    <td>{p.defaultNeed}</td>
+                    <td>
+                      {p.kind === 'line' && !p.unmanned ? (
+                        <label className="check" style={{ fontSize: 13 }}>
+                          <input type="checkbox" checked={(d.settings.hardPosts ?? []).includes(p.id)} onChange={(e) => act({ type: 'hardPost', postId: p.id, on: e.target.checked })} aria-label={`${p.code} 어려운 라인`} />
+                          {(d.settings.hardPosts ?? []).includes(p.id) ? '어려움' : ''}
+                        </label>
+                      ) : <span className="muted">-</span>}
+                    </td>
                     <td><button className="btn btn-sm" onClick={() => setPost(p)}>수정</button></td>
                   </tr>
                 ))}

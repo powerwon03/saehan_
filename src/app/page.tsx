@@ -16,7 +16,7 @@ interface Acc {
 // 체험 계정의 비밀번호는 화면 연출용이다. 서버는 체험 회사에서 비밀번호를 확인하지 않는다.
 const DEMO_PW = '1234';
 const ACCOUNTS: Acc[] = [
-  { id: 'admin', password: DEMO_PW, kind: 'admin', role: 'admin', title: '관리자', desc: '자동 배치 → 확정, 대체 인력 요청' },
+  { id: 'admin', password: DEMO_PW, kind: 'admin', role: 'admin', title: '관리자', desc: '부서별 배치, 부족 인원 채우기, 휴무 부여' },
   { id: 'worker1', password: DEMO_PW, kind: 'worker', role: 'working', title: '오늘 근무', desc: '「오늘 못 나와요」 결근 신고' },
   { id: 'worker2', password: DEMO_PW, kind: 'worker', role: 'sub1', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
   { id: 'worker3', password: DEMO_PW, kind: 'worker', role: 'sub2', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
@@ -220,7 +220,7 @@ export default function Home() {
                   return (
                     <div key={acc.id} className="saved-item worker pending" aria-disabled="true">
                       <span className="saved-role">{acc.title}</span>
-                      <span className="saved-main"><strong>자동 배치 후 정해집니다</strong><em className="saved-do">{acc.desc}</em></span>
+                      <span className="saved-main"><strong>라인 배치 후 정해집니다</strong><em className="saved-do">{acc.desc}</em></span>
                       <span className="saved-cred">{acc.id}<br />••••</span>
                     </div>
                   );
@@ -237,7 +237,7 @@ export default function Home() {
                           ? `${acc.desc} · 오늘 ${shiftLabel}`
                           : person ? `${person.factory}${crewText(person)} · ${LANG_LABEL[person.lang] ?? ''} 화면` : ''}
                       </em>
-                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '관리자가 자동 배치 → 확정한 뒤 결근 신고' : acc.desc}</em>}
+                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '관리자가 「라인 배치」에서 자동 배치 → 확정한 뒤 결근 신고' : acc.desc}</em>}
                     </span>
                     <span className="saved-cred">{acc.id}<br />••••</span>
                   </button>
@@ -248,9 +248,9 @@ export default function Home() {
               <p className="saved-hint">오늘 휴무 근무자를 고르지 못했습니다. 관리자로 들어가 오른쪽 위 「데모 초기화」를 누른 뒤 처음부터 해 주세요.</p>
             )}
             <ol className="demo-steps" aria-label="시연 순서">
-              <li><b>관리자</b> 데모 초기화 → 자동 배치 → 확정</li>
+              <li><b>관리자</b> 데모 초기화 → 「배치」에서 부서별 인원 확인</li>
               <li><b>오늘 근무</b> 「오늘 못 나와요」</li>
-              <li><b>관리자</b> 빈자리 추천에서 휴무 근무자에게 「요청」</li>
+              <li><b>관리자</b> 부족한 부서의 「사람 찾기」에서 휴무 근무자에게 요청</li>
               <li><b>오늘 휴무</b> 「갈 수 있어요」 → 배치표 복구</li>
             </ol>
             <button type="button" className="w-link saved-more" disabled={busy !== null} onClick={() => setPicking(true)}>

@@ -63,7 +63,8 @@ export interface Person {
   id: string;
   empNo: string;
   name: string;
-  affiliation: '직영' | '협력사' | '임시';
+  /** 소속 회사(새한 · 협력사 이름). 예전 자료에는 직영 · 협력사 · 임시 로 적혀 있다 */
+  affiliation: string;
   crew: Crew;
   role: string;
   gender: Gender;
@@ -114,7 +115,11 @@ export interface Board {
   stoppedPostIds: string[];
 }
 
-export type AbsenceKind = 'absent' | 'sick' | 'early' | 'late' | 'leave';
+/**
+ * rest = 회사가 준 휴무(인원이 남는 날 쉬게 함 — 근태 평가에서 빠진 날로 세지 않는다)
+ * short = 빠진 사람 없이 부서 인원이 모자란 경우(대체 요청을 걸어 두는 기록. personId 는 빈 문자열)
+ */
+export type AbsenceKind = 'absent' | 'sick' | 'early' | 'late' | 'leave' | 'rest' | 'short';
 export type AbsenceStatus = 'pre-board' | 'decided' | 'in-progress' | 'resolved' | 'failed' | 'not-needed';
 
 export interface Absence {
@@ -171,6 +176,8 @@ export interface Agency {
   id: string;
   name: string;
   phone: string;
+  /** 업체 담당자가 로그인 없이 요청 현황을 보는 주소에 쓰는 비밀 값 */
+  token?: string;
 }
 
 export interface Settings {
@@ -196,6 +203,16 @@ export interface Settings {
   agencies: Agency[];
   /** 확정된 주간 생산계획. `공장id|그 주 금요일` → true (없으면 임시) */
   planWeeks: Record<string, boolean>;
+  /** 주 최대 근로시간을 넘는 사람을 대체 후보에서 아예 뺄지. 기본은 빼지 않고 경고만 한다(24시간 공장) */
+  blockOverHours: boolean;
+  /** 그 교대에만 쓰는 필요 인원. `날짜|교대|자리id` → 인원. 자리id 가 `grp:공장:구분` 이면 부서 단위 */
+  needOverrides: Record<string, number>;
+  /** 어려운 라인: 같은 사람이 계속 서지 않게 돌아가며 배정한다 */
+  hardPosts: string[];
+  /** 쉬는 날 「나올 수 있어요」 표시. 날짜 → 사람 id 목록 */
+  avail: Record<string, string[]>;
+  /** 아웃소싱 업체의 확인. `업체id|날짜|교대|공장id` → 확인한 시각 */
+  agencyConfirm: Record<string, string>;
 }
 
 export interface State {

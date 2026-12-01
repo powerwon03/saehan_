@@ -1,11 +1,12 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, dutyOn, effectivePlan, isOut, ix, needs, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours,
+  boardId, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
 import { addDays, addMonths, daysInMonth, dow, isDate, monthOf, planWeekOf, planWeekShifts, seoul, seoulMs } from '@/lib/dates';
-import { COMPANY_NAME, KIND_SHORT, OUT_JOB, SHIFT_LABEL, WEEKDAY, md } from '@/lib/labels';
+import { COMPANY_NAME, EXCUSED_LEAVE, GROUP_GENDER, GROUP_LABEL, KIND_SHORT, OUT_JOB, SHIFT_LABEL, WEEKDAY, md } from '@/lib/labels';
 import { pickDemoCast } from '@/lib/demo';
 
 const asShift = (v: unknown): Shift | null => (v === 'day' || v === 'night' ? v : null);
@@ -92,7 +93,7 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
       const post = a.postId ? I.post.get(a.postId) : null;
       const open = (a.status === 'decided' || a.status === 'in-progress') && !!a.postId;
       return {
-        id: a.id, personId: a.personId, name: name(a.personId), postId: a.postId, postCode: post?.code ?? '', postName: post?.name ?? '',
+        id: a.id, personId: a.personId, name: a.kind === 'short' ? '인원 부족' : name(a.personId), postId: a.postId, postCode: post?.code ?? '', postName: post?.name ?? '',
         kind: a.kind, reportedBy: a.reportedBy, status: a.status, createdAt: a.createdAt, resolvedAt: a.resolvedAt,
         resolvedName: name(a.resolvedPersonId),
         minutes: a.resolvedAt ? Math.max(0, Math.round((Date.parse(a.resolvedAt) - Date.parse(a.createdAt)) / 60000)) : null,
@@ -119,6 +120,12 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
     hasAssignments: asg.length > 0,
     summary: { need, present, diff: present - need },
     rows, standby, absences,
+    // 관리자가 부서까지만 배치해 아직 라인이 정해지지 않은 사람(자동 배치를 누르면 라인에 들어간다)
+    deptOnly: asg.filter((a) => isGrp(a.postId)).map((a) => ({
+      id: a.id, personId: a.personId, name: name(a.personId), out: isOut(a.personId), source: a.source,
+      role: I.person.get(a.personId)?.role ?? '아웃소싱', group: GROUP_LABEL[groupOfPost(I.post.get(a.postId)!)],
+    })),
+    hardPosts: s.settings.hardPosts ?? [],
     products: s.products.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name, urgent: p.urgent })),
     // 메뉴 배지: 승인 대기 휴무 + 아직 처리하지 않은 「오늘 못 나와요」 신고
     pendingLeaves: alertsView(s, now).total,
@@ -200,7 +207,7 @@ export function leavesView(s: State, now: number) {
       .map((l) => {
         const p = I.person.get(l.personId);
         return {
-          id: l.id, date: l.date, status: l.status, createdAt: l.createdAt,
+          id: l.id, date: l.date, status: l.status, createdAt: l.createdAt, kind: l.kind,
           name: p?.name ?? '(삭제됨)', empNo: p?.empNo ?? '', crew: p?.crew ?? '',
           factory: p ? I.factory.get(p.factoryId)?.name ?? '' : '',
           shift: p ? (I.asgPD.get(`${p.id}|${l.date}`)?.[0]?.shift ?? scheduledShift(s, p, l.date)) : null,
@@ -242,7 +249,7 @@ export function attendanceView(s: State, month: string) {
         return (a.shift === 'day' ? '주' : '야') + (a.source === 'sub' ? '(대)' : '');
       }
       const ab = I.absPD.get(`${p.id}|${d}`);
-      if (ab) { missed++; return KIND_SHORT[ab.kind]; }
+      if (ab) { if (ab.kind !== 'rest') missed++; return KIND_SHORT[ab.kind]; }
       return '';
     });
     return {
@@ -279,14 +286,224 @@ export function outsourceView(s: State, now: number, q: { month?: string }) {
   const month = q.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month) ? q.month : monthOf(seoul(now).date);
   const rows = outsourcedRows(s, month);
   const sum = (id: string, k: 'male' | 'female') => rows.filter((r) => r.agencyId === id).reduce((n, r) => n + r[k], 0);
+  const today = seoul(now).date;
   return {
-    month, rows,
+    month, rows, today,
     total: rows.reduce((n, r) => n + r.male + r.female, 0),
     agencies: s.settings.agencies.map((ag) => {
       const male = sum(ag.id, 'male'), female = sum(ag.id, 'female');
       return { ...ag, male, female, total: male + female };
     }),
+    forecast: forecast(s, today, 8),
   };
+}
+
+/**
+ * 앞으로 며칠 동안 어느 부서 · 구분(남 BOX&운반 / 여 품질검사)에 몇 명이 모자라는지.
+ * 필요 인원에서 그 교대에 나오는 사람(정규 근무자 + 이미 넣은 대체 · 아웃소싱)을 뺀다.
+ * 아웃소싱은 늦어도 일주일 전에 확정해야 하므로 미리 보고 요청한다.
+ */
+export function forecast(s: State, today: string, days: number) {
+  const I = ix(s);
+  const out: {
+    date: string; shift: Shift; weekday: string; factoryId: string; factory: string; group: Group; label: string;
+    need: number; have: number; short: number; out: { agencyId: string; name: string; count: number; confirmedAt: string | null }[];
+  }[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(today, i);
+    for (const shift of ['day', 'night'] as Shift[]) {
+      for (const f of s.factories) {
+        for (const group of ['M', 'W'] as Group[]) {
+          const need = groupNeed(s, f.id, date, shift, group);
+          const m = groupMembers(s, f.id, date, shift, group);
+          const byAgency = new Map<string, number>();
+          for (const a of m.assigned) if (isOut(a.personId)) { const id = outInfo(s, a.personId).agencyId; byAgency.set(id, (byAgency.get(id) ?? 0) + 1); }
+          if (need <= m.count && !byAgency.size) continue;
+          out.push({
+            date, shift, weekday: WEEKDAY[dow(date)], factoryId: f.id, factory: f.name, group,
+            label: `${GROUP_LABEL[group]}(${GROUP_GENDER[group]})`, need, have: m.count, short: Math.max(0, need - m.count),
+            out: [...byAgency.entries()].map(([agencyId, count]) => ({
+              agencyId, count, name: s.settings.agencies.find((x) => x.id === agencyId)?.name ?? '아웃소싱',
+              confirmedAt: s.settings.agencyConfirm?.[`${agencyId}|${date}|${shift}|${f.id}`] ?? null,
+            })),
+          });
+        }
+      }
+    }
+  }
+  void I;
+  return out;
+}
+
+/** 아웃소싱 업체 담당자가 보는 화면: 그 업체에 요청된 인원(어제부터 앞으로)과 확인 여부 */
+export function agencyView(s: State, now: number, token: string) {
+  const ag = token.length >= 16 ? s.settings.agencies.find((x) => x.token === token) : undefined;
+  if (!ag) return null;
+  const I = ix(s);
+  const today = seoul(now).date;
+  const from = addDays(today, -1);
+  const map = new Map<string, { date: string; shift: Shift; weekday: string; factoryId: string; factory: string; male: number; female: number; times: { start: string; end: string }; confirmedAt: string | null }>();
+  for (const a of s.assignments) {
+    if (a.date < from || !isOut(a.personId)) continue;
+    const info = outInfo(s, a.personId);
+    if (info.agencyId !== ag.id) continue;
+    const key = `${a.date}|${a.shift}|${a.factoryId}`;
+    const row = map.get(key) ?? {
+      date: a.date, shift: a.shift, weekday: WEEKDAY[dow(a.date)], factoryId: a.factoryId, factory: I.factory.get(a.factoryId)?.name ?? '',
+      male: 0, female: 0, times: shiftTimes(s, a.shift), confirmedAt: s.settings.agencyConfirm?.[`${ag.id}|${key}`] ?? null,
+    };
+    if (info.gender === 'M') row.male++; else row.female++;
+    map.set(key, row);
+  }
+  return {
+    company: COMPANY_NAME, agency: ag.name, today,
+    rows: [...map.values()].sort((a, b) => (a.date + (a.shift === 'day' ? '0' : '1') + a.factory < b.date + (b.shift === 'day' ? '0' : '1') + b.factory ? -1 : 1)),
+  };
+}
+
+// ───────────── 관리자: 부서별 배치(지원팀이 쓰는 「부서별 근무자 배치」 양식) ─────────────
+
+/**
+ * 한 교대의 모든 부서를 한 화면에: 부서 · 구분(남 BOX&운반 / 여 품질검사 / 반장·OP)별로 필요 인원과 나오는 사람.
+ * 관리자는 여기까지만 정하고, 어느 라인에 설지는 반장이 「라인 배치」에서 정한다.
+ */
+export function deptView(s: State, now: number, q: { date?: string; shift?: string }) {
+  const I = ix(s);
+  const def = defaultBoard(s, now);
+  const date = isDate(q.date) ? q.date : def.date;
+  const shift = asShift(q.shift) ?? def.shift;
+  const times = shiftTimes(s, shift);
+  const name = (id: string | null) => personName(s, id);
+
+  const depts = s.factories.map((f) => {
+    const abs = s.absences.filter((a) => a.date === date && a.shift === shift && a.factoryId === f.id);
+    const rows = needs(s, f.id, date, shift);
+    const groups = GROUPS.map((group) => {
+      const m = groupMembers(s, f.id, date, shift, group);
+      const need = groupNeed(s, f.id, date, shift, group);
+      const people = [
+        ...m.assigned.map((a) => {
+          const line = isGrp(a.postId) ? '' : I.post.get(a.postId)?.code ?? '';
+          if (isOut(a.personId)) {
+            const info = outInfo(s, a.personId);
+            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', tag: 'out', line, out: true, monthDays: 0 };
+          }
+          const p = I.person.get(a.personId);
+          // 대체 = 쉬는 날 나온 사람, 지원 = 다른 부서 · 다른 구분에서 온 사람
+          const tag = a.source === 'sub' ? 'sub' : p && (p.factoryId !== f.id || (isGrp(a.postId) && groupOfPerson(p) !== group)) ? 'support' : '';
+          return {
+            key: a.id, personId: a.personId, assignmentId: a.id, name: p?.name ?? '(삭제됨)', company: p?.affiliation ?? '', crew: p?.crew ?? '',
+            tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0,
+          };
+        }),
+        ...m.standby.map((p) => ({
+          key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
+          tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date),
+        })),
+      ].sort((a, b) => Number(a.out) - Number(b.out) || Number(!!a.tag) - Number(!!b.tag) || a.name.localeCompare(b.name, 'ko'));
+      const mine = abs.filter((a) => {
+        if (a.kind === 'short') return a.postId === grpId(f.id, group);
+        const p = I.person.get(a.personId);
+        const post = a.postId ? I.post.get(a.postId) : null;
+        return post ? groupOfPost(post) === group : p ? groupOfPerson(p) === group : false;
+      });
+      return {
+        group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
+        need, base: rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
+        overridden: needOverride(s, date, shift, grpId(f.id, group)) !== undefined,
+        count: people.length, diff: people.length - need, people,
+        absent: mine.filter((a) => a.kind !== 'short').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
+          id: a.id, personId: a.personId, name: name(a.personId), kind: a.kind, reportedBy: a.reportedBy, status: a.status,
+          createdAt: a.createdAt, resolvedName: name(a.resolvedPersonId),
+        })),
+        requests: mine.filter((a) => a.status === 'decided' || a.status === 'in-progress').flatMap((a) =>
+          s.requests.filter((r) => r.absenceId === a.id && (r.status === 'sent' || r.status === 'declined' || r.status === 'expired'))
+            .map((r) => ({ id: r.id, personId: r.personId, name: name(r.personId), status: r.status, expiresAt: r.expiresAt }))),
+      };
+    }).filter((g) => g.group !== 'F' || g.need > 0 || g.count > 0);
+    return {
+      factoryId: f.id, name: f.name, crews: crewsOn(s.settings, f, date, shift),
+      status: I.board.get(boardId(date, shift, f.id))?.status ?? 'draft', groups,
+    };
+  });
+
+  // 업체에 보낼 문자: 업체별로 부서 · 구분별 인원
+  const outsourcing = s.settings.agencies.map((ag) => {
+    const lines: string[] = [];
+    let total = 0;
+    for (const d of depts) {
+      for (const g of d.groups) {
+        const n = g.people.filter((x) => x.out && outInfo(s, x.personId).agencyId === ag.id).length;
+        if (!n) continue;
+        total += n;
+        lines.push(`${d.name} · ${g.label}${g.gender ? `(${g.gender})` : ''} ${n}명`);
+      }
+    }
+    const text = [
+      `[${COMPANY_NAME}] 인원 요청드립니다.`,
+      `${md(date)}(${WEEKDAY[dow(date)]}) ${SHIFT_LABEL[shift]} ${times.start}~${times.end}`,
+      ...lines, `합계 ${total}명`,
+    ].join('\n');
+    return { agencyId: ag.id, name: ag.name, phone: ag.phone, total, text };
+  }).filter((x) => x.total > 0);
+
+  const all = depts.flatMap((d) => d.groups);
+  const need = all.reduce((n, g) => n + g.need, 0);
+  const present = all.reduce((n, g) => n + g.count, 0);
+  return {
+    date, shift, times, today: seoul(now).date, nowIso: new Date(now).toISOString(), clock: seoul(now).time,
+    weekday: WEEKDAY[dow(date)],
+    summary: { need, present, short: all.reduce((n, g) => n + Math.max(0, -g.diff), 0), spare: all.reduce((n, g) => n + Math.max(0, g.diff), 0) },
+    depts, outsourcing, agencies: s.settings.agencies,
+    pendingLeaves: alertsView(s, now).total,
+  };
+}
+
+// ───────────── 관리자: 근태 평가 ─────────────
+
+/**
+ * 한 달 동안 누가 잘 나왔는지: 예정 근무일 · 실제 근무 · 결근/병가/조퇴/지각 · 휴무 · 대체 근무와 요청 응답.
+ * 병원 · 경조사로 쉰 날과 회사가 준 휴무는 출근율 계산에서 뺀다.
+ */
+export function evalView(s: State, now: number, q: { month?: string }) {
+  const I = ix(s);
+  const today = seoul(now).date;
+  const month = q.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month) ? q.month : monthOf(today);
+  const days = daysInMonth(month).filter((d) => d <= today);
+  const absIn = s.absences.filter((a) => monthOf(a.date) === month && a.personId);
+  const reqIn = s.requests.map((r) => ({ r, ab: s.absences.find((a) => a.id === r.absenceId) })).filter((x) => x.ab && monthOf(x.ab.date) === month);
+  const rows = s.people.filter((p) => p.active).map((p) => {
+    let scheduled = 0, worked = 0, extra = 0;
+    for (const d of days) {
+      const sched = scheduledShift(s, p, d);
+      if (sched) scheduled++;
+      const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
+      if (a ? true : !!sched && !I.absPD.has(`${p.id}|${d}`) && !I.leavePD.has(`${p.id}|${d}`)) worked++;
+      if (a && (a.source === 'sub' || !sched)) extra++;
+    }
+    const mine = absIn.filter((a) => a.personId === p.id && a.date <= today);
+    const n = (k: string) => mine.filter((a) => a.kind === k).length;
+    // 휴무는 신청 사유로 나눈다: 병원 · 경조사는 사유가 인정되는 휴무
+    const leaves = mine.filter((a) => a.kind === 'leave');
+    const excused = leaves.filter((a) => EXCUSED_LEAVE.includes(s.leaves.find((l) => l.personId === p.id && l.date === a.date && l.status === 'approved')?.kind ?? '')).length;
+    const rest = n('rest');
+    const leaveOther = leaves.length - excused;
+    const req = reqIn.filter((x) => x.r.personId === p.id);
+    const accepted = req.filter((x) => x.r.status === 'accepted').length;
+    const refused = req.filter((x) => x.r.status === 'declined').length;
+    const silent = req.filter((x) => x.r.status === 'expired').length;
+    const denom = scheduled - excused - rest;
+    const missed = n('absent') + n('sick') + leaveOther;
+    return {
+      id: p.id, empNo: p.empNo, name: p.name, company: p.affiliation, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, role: p.role,
+      scheduled, worked, extra, absent: n('absent'), sick: n('sick'), early: n('early'), late: n('late'), leave: leaveOther, excused, rest,
+      asked: accepted + refused + silent, accepted, refused, silent,
+      // 출근율: 사유가 인정되는 휴무와 회사가 준 휴무를 뺀 예정 근무일 중 실제로 나온 비율
+      rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
+    };
+  });
+  rows.sort((a, b) => a.factory.localeCompare(b.factory, 'ko') || a.crew.localeCompare(b.crew) || a.name.localeCompare(b.name, 'ko'));
+  return { month, today, thisMonth: monthOf(today), rows };
 }
 
 // ───────────── 관리자: 주 단위 생산계획 ─────────────
@@ -392,7 +609,7 @@ export function workerView(s: State, now: number, personId: string) {
     today: {
       date, shift,
       times: shift ? shiftTimes(s, shift) : null,
-      status: abs ? (abs.kind === 'leave' ? 'leave' : 'absent') : shift ? 'work' : 'off',
+      status: abs ? (abs.kind === 'leave' || abs.kind === 'rest' ? 'leave' : 'absent') : shift ? 'work' : 'off',
       place: confirmed && asg ? place(asg.factoryId, asg.postId) : null,
       factoryId,
       factory: I.factory.get(factoryId)?.name ?? '',
@@ -408,7 +625,7 @@ export function workerView(s: State, now: number, personId: string) {
     takenId: taken?.id ?? null,
     // 오늘 이후의 내 휴무 신청
     leaves: s.leaves.filter((l) => l.personId === p.id && l.date >= todayDate)
-      .sort((a, b) => (a.date < b.date ? -1 : 1)).map((l) => ({ id: l.id, date: l.date, status: l.status })),
+      .sort((a, b) => (a.date < b.date ? -1 : 1)).map((l) => ({ id: l.id, date: l.date, status: l.status, kind: l.kind })),
     leaveDays: Array.from({ length: 14 }, (_, i) => {
       const d = addDays(todayDate, i + 1);
       const l = s.leaves.find((x) => x.personId === p.id && x.date === d && x.status !== 'rejected')
@@ -417,6 +634,24 @@ export function workerView(s: State, now: number, personId: string) {
     }),
     months,
     weekHours: weekHours(s, p, todayDate),
+    // 앞으로 7일: 주간 · 야간 · 쉬는 날과 출근할 공장(대체 · 지원 근무면 그 공장)
+    week: Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(todayDate, i);
+      const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
+      const ab = I.absPD.get(`${p.id}|${d}`);
+      const sched = scheduledShift(s, p, d);
+      const leave = !a && !ab && s.leaves.some((l) => l.personId === p.id && l.date === d && l.status === 'approved');
+      const duty = a ? a.shift : ab || leave ? null : sched;
+      const fid = a?.factoryId ?? p.factoryId;
+      return {
+        date: d, shift: duty, factoryId: fid, factory: I.factory.get(fid)?.name ?? '',
+        status: ab ? (ab.kind === 'leave' || ab.kind === 'rest' ? 'leave' : 'absent') : leave ? 'leave' : duty ? 'work' : 'off',
+        sub: a?.source === 'sub' || (!!a && !sched),
+        avail: isAvail(s, p.id, d),
+        // 원래 쉬는 날에만 「나올 수 있어요」를 눌러 둘 수 있다
+        canAvail: !sched && !a && !ab,
+      };
+    }),
   };
 }
 
@@ -434,7 +669,9 @@ export function rosterView(s: State, now: number) {
     cast: {
       date: cast.date, shift: cast.shift, factoryId: cast.factoryId,
       // 그 교대 배치표에 사람이 들어갔는지(자동 배치를 했는지)
-      placed: (I.asgBoard.get(boardId(cast.date, cast.shift, cast.factoryId)) ?? []).length > 0,
+      // 부서 단위 흐름이면 자동 배치 없이 바로 시작할 수 있다
+      placed: !!cast.dept || (I.asgBoard.get(boardId(cast.date, cast.shift, cast.factoryId)) ?? []).length > 0,
+      dept: !!cast.dept,
       factory: I.factory.get(cast.factoryId)?.name ?? '',
       worker1: brief(cast.worker1),
       offWorkers: cast.offWorkers.map(brief).filter(Boolean),

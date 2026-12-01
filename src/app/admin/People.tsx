@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
 import { CREW_SHORT, LINE_ROLE, ROLES, SKILL_NAME, SKILL_SHORT } from '@/lib/labels';
+import Eval from './Eval';
 
 const CREWS = ['A', 'B', 'C', 'DAY'] as const;
-const AFFS = ['직영', '협력사', '임시'];
+const CREW_NAME: Record<string, string> = { A: 'A조', B: 'B조', C: 'C조', DAY: '주간 고정' };
 
 /** 숙련도 0~3: 직접 정한 값이 우선, 없으면 고정 자리는 지정·역할로, 라인은 근무 이력으로 */
 function levelOf(p: Any, post: Any): number {
@@ -19,7 +20,7 @@ function levelOf(p: Any, post: Any): number {
 
 export default function People({ act, refresh, say, go }: TabProps) {
   const [d, setD] = useState<Any>(null);
-  const [view, setView] = useState<'list' | 'matrix'>('list');
+  const [view, setView] = useState<'list' | 'matrix' | 'eval'>('list');
   const [status, setStatus] = useState<'active' | 'left' | 'all'>('active');
   const [factory, setFactory] = useState('');
   const [find, setFind] = useState('');
@@ -55,6 +56,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
         <div className="seg">
           <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
           <button className={view === 'matrix' ? 'on' : ''} onClick={() => setView('matrix')}>숙련도 표</button>
+          <button className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
         </div>
         <div className="seg">
           {d.factories.map((f: Any) => (
@@ -75,7 +77,9 @@ export default function People({ act, refresh, say, go }: TabProps) {
         </div>
       )}
 
-      {view === 'list' ? (
+      {view === 'eval' ? (
+        <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
+      ) : view === 'list' ? (
         <div className="table-scroll">
           <table className="grid">
             <thead>
@@ -88,7 +92,14 @@ export default function People({ act, refresh, say, go }: TabProps) {
                   <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
                     <td>{p.empNo}</td>
                     <td><strong>{p.name}</strong>{d.locked.includes(p.id) && <span className="badge badge-danger" style={{ marginLeft: 6 }}>잠김</span>}</td>
-                    <td>{CREW_SHORT[p.crew as 'A'] ?? p.crew}</td>
+                    <td>
+                      {p.active ? (
+                        <select className="crew-sel" value={p.crew} aria-label={`${p.name} 조`} title="조를 바꾸면 배치표에 바로 반영됩니다"
+                          onChange={(e) => act({ type: 'personCrew', id: p.id, crew: e.target.value }, `${p.name} 님을 ${CREW_NAME[e.target.value]}(으)로 바꿨습니다. 배치표에 바로 반영됩니다.`)}>
+                          {CREWS.map((c) => <option key={c} value={c}>{CREW_NAME[c]}</option>)}
+                        </select>
+                      ) : CREW_SHORT[p.crew as 'A'] ?? p.crew}
+                    </td>
                     <td>{p.affiliation} · {p.role}{p.fixedPostId ? ' (지정)' : ''}</td>
                     <td>{p.phone || (p.active ? <span className="badge badge-danger">없음</span> : '-')}</td>
                     <td>{p.hiredAt || '-'}</td>
@@ -161,7 +172,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
     phone: person.phone, factoryId: person.factoryId, lang: person.lang, hiredAt: person.hiredAt, fixedPostId: person.fixedPostId ?? '',
     skills: Object.fromEntries(d.posts.filter((p: Any) => p.factoryId === person.factoryId).map((p: Any) => [p.id, levelOf(person, p)])),
   } : {
-    empNo: d.nextEmpNo, name: '', affiliation: '협력사', crew: 'A', role: LINE_ROLE, gender: 'F', phone: '',
+    empNo: d.nextEmpNo, name: '', affiliation: '', crew: 'A', role: LINE_ROLE, gender: 'F', phone: '',
     factoryId: defaultFactory, lang: 'ko', hiredAt: d.today, fixedPostId: '', skills: {},
   });
   const [err, setErr] = useState('');
@@ -187,7 +198,8 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
             </select>
           </label>
           <label>소속
-            <select value={f.affiliation} onChange={(e) => set('affiliation', e.target.value)}>{AFFS.map((x) => <option key={x}>{x}</option>)}</select>
+            <input list="aff-list" value={f.affiliation} onChange={(e) => set('affiliation', e.target.value)} placeholder="새한 · 협력사 이름" />
+            <datalist id="aff-list">{[...new Set<string>(d.people.map((x: Any) => x.affiliation).filter(Boolean))].map((x) => <option key={x} value={x} />)}</datalist>
           </label>
           <label>역할
             <select value={f.role} onChange={(e) => set('role', e.target.value)}>{ROLES.map((x) => <option key={x}>{x}</option>)}</select>

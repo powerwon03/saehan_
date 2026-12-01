@@ -47,7 +47,7 @@ export function ix(s: State): Ix {
     asgPD: new Map(), asgBoard: new Map(), asgPerson: new Map(), absPD: new Map(), leavePD: new Set(),
     plan: new Map(), std: new Map(),
     person: new Map(s.people.map((p) => [p.id, p])),
-    post: new Map(s.posts.map((p) => [p.id, p])),
+    post: new PostMap(s.posts.map((p) => [p.id, p])),
     factory: new Map(s.factories.map((f) => [f.id, f])),
     product: new Map(s.products.map((p) => [p.id, p])),
     board: new Map(s.boards.map((b) => [b.id, b])),
@@ -90,6 +90,55 @@ export function personName(s: State, personId: string | null | undefined): strin
   if (isOut(personId)) return outInfo(s, personId).name;
   return ix(s).person.get(personId)?.name ?? '(삭제됨)';
 }
+
+// ───────────────────────── 부서 단위 배치 ─────────────────────────
+// 관리자(지원팀)는 사람을 「부서 · 구분」까지만 배치하고, 어느 라인에 설지는 근무조 반장이 정한다.
+// 구분: M = BOX&운반(남), W = 품질검사(여), F = 반장 · OP 등 고정 인원.
+// 라인을 정하지 않은 배치는 자리 id 를 `grp:공장id:구분` 으로 적는다.
+
+export type Group = 'M' | 'W' | 'F';
+export const GROUPS: Group[] = ['M', 'W', 'F'];
+export const groupOfRole = (role: string): Group => (role === LINE_ROLE ? 'W' : role === '운반' || role === 'BOX' ? 'M' : 'F');
+export const groupOfPost = (post: Post): Group => (isGrp(post.id) ? grpInfo(post.id).group : post.kind === 'line' ? 'W' : groupOfRole(post.role));
+export const groupOfPerson = (p: Person): Group => groupOfRole(p.role);
+export const grpId = (factoryId: string, group: Group) => `grp:${factoryId}:${group}`;
+export const isGrp = (postId: string | null | undefined) => !!postId && postId.startsWith('grp:');
+export function grpInfo(postId: string): { factoryId: string; group: Group } {
+  const [, factoryId = '', g = 'W'] = postId.split(':');
+  return { factoryId, group: g === 'M' || g === 'F' ? g : 'W' };
+}
+const GROUP_CODE: Record<Group, string> = { M: 'BOX&운반', W: '품질검사', F: '반장·OP' };
+const GROUP_ROLE: Record<Group, string> = { M: '운반', W: LINE_ROLE, F: '기타' };
+
+/** 부서 단위 자리를 보통 자리처럼 다루기 위한 가짜 자리 */
+function grpPost(postId: string): Post {
+  const { factoryId, group } = grpInfo(postId);
+  return {
+    id: postId, factoryId, code: GROUP_CODE[group], name: '라인 미정', kind: 'fixed', role: GROUP_ROLE[group],
+    unmanned: false, priority: 0, defaultNeed: 0, active: true, sort: 9000,
+  };
+}
+class PostMap extends Map<string, Post> {
+  private synth = new Map<string, Post>();
+  get(key: string): Post | undefined {
+    const found = super.get(key);
+    if (found || !isGrp(key)) return found;
+    let p = this.synth.get(key);
+    if (!p) { p = grpPost(key); this.synth.set(key, p); }
+    return p;
+  }
+  has(key: string) { return super.has(key) || isGrp(key); }
+}
+
+/** 남자는 품질검사(라인) 업무를 하지 않는다. 여자는 어느 업무든 할 수 있다 */
+export const canDo = (p: Person, post: Post) => !(p.gender === 'M' && (post.role === LINE_ROLE || post.kind === 'line'));
+
+/** 그 교대에만 쓰는 필요 인원(없으면 undefined) */
+export const needOverride = (s: State, date: string, shift: Shift, postId: string): number | undefined =>
+  s.settings.needOverrides?.[`${date}|${shift}|${postId}`];
+
+/** 쉬는 날 「나올 수 있어요」를 눌러 둔 사람인지 */
+export const isAvail = (s: State, personId: string, date: string) => !!s.settings.avail?.[date]?.includes(personId);
 
 // ───────────────────────── 5.3 필요 인원 ─────────────────────────
 
@@ -136,7 +185,7 @@ export function needs(s: State, factoryId: string, date: string, shift: Shift): 
     let gender: Gender = '';
     if (pl.status === 'run' && !isStopped && !post.unmanned) {
       const st = standardFor(s, post.id, pl.productId);
-      need = st ? st.need : post.defaultNeed;
+      need = needOverride(s, date, shift, post.id) ?? (st ? st.need : post.defaultNeed);
       gender = st?.gender ?? '';
     }
     rows.push({ post, productId: pl.productId, status: pl.status, inherited: pl.inherited, stopped: isStopped, need, gender });
@@ -149,10 +198,45 @@ export function needs(s: State, factoryId: string, date: string, shift: Shift): 
     if (running > 0) {
       need = post.defaultNeed;
       if (post.role === '운반' && running >= s.settings.carryExtraLines) need += 1;
+      need = needOverride(s, date, shift, post.id) ?? need;
     }
     rows.push({ post, productId: null, status: 'run', inherited: true, stopped: false, need, gender: '' });
   }
   return rows.sort((a, b) => a.post.sort - b.post.sort);
+}
+
+/** 부서 · 구분의 필요 인원: 관리자가 그 교대에 직접 정한 값, 없으면 그 구분에 드는 라인·자리의 합 */
+export function groupNeed(s: State, factoryId: string, date: string, shift: Shift, group: Group): number {
+  const over = needOverride(s, date, shift, grpId(factoryId, group));
+  if (over !== undefined) return over;
+  return needs(s, factoryId, date, shift).filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0);
+}
+
+/** 그 교대에 그 부서 · 구분에 나와 있는 사람: 배치된 사람(라인이든 부서 단위든) + 자리 없는 정규 근무자 */
+export function groupMembers(s: State, factoryId: string, date: string, shift: Shift, group: Group) {
+  const I = ix(s);
+  const assigned = (I.asgBoard.get(boardId(date, shift, factoryId)) ?? []).filter((a) => {
+    const post = I.post.get(a.postId);
+    return post ? groupOfPost(post) === group : false;
+  });
+  const standby = standbyPeople(s, factoryId, date, shift).filter((p) => groupOfPerson(p) === group);
+  return { assigned, standby, count: assigned.length + standby.length };
+}
+
+/** 한 자리의 필요 인원 줄. 부서 단위 자리(`grp:…`)도 같은 모양으로 돌려준다 */
+export function needRow(s: State, factoryId: string, date: string, shift: Shift, postId: string): NeedRow | undefined {
+  if (isGrp(postId)) {
+    const { group } = grpInfo(postId);
+    const post = ix(s).post.get(postId)!;
+    return { post, productId: null, status: 'run', inherited: true, stopped: false, need: groupNeed(s, factoryId, date, shift, group), gender: group === 'W' ? 'F' : '' };
+  }
+  return needs(s, factoryId, date, shift).find((r) => r.post.id === postId);
+}
+
+/** 그 자리에 지금 몇 명이 있는지. 부서 단위 자리는 그 구분에 나와 있는 사람 전체 */
+export function filledAt(s: State, factoryId: string, date: string, shift: Shift, postId: string): number {
+  if (isGrp(postId)) return groupMembers(s, factoryId, date, shift, grpInfo(postId).group).count;
+  return (ix(s).asgBoard.get(boardId(date, shift, factoryId)) ?? []).filter((a) => a.postId === postId).length;
 }
 
 // ───────────────────────── 5.2 근무할 수 있는지 ─────────────────────────
@@ -203,13 +287,19 @@ export function cannotWorkExtra(s: State, p: Person, date: string, shift: Shift)
   if (dutyOn(s, p, date)) return 'same-day';
   if (shift === 'day' && dutyOn(s, p, addDays(date, -1)) === 'night') return 'after-night';
   if (shift === 'night' && dutyOn(s, p, addDays(date, 1)) === 'day') return 'before-day';
-  if (weekHours(s, p, date) + s.settings.shiftHours > s.settings.maxWeekHours) return 'hours';
+  // 24시간 도는 공장이라 주 최대 근로시간은 기본으로 막지 않고 경고만 한다(설정으로 켤 수 있다)
+  if (s.settings.blockOverHours && overHours(s, p, date)) return 'hours';
   return null;
 }
+
+/** 그 교대에 더 나오면 주 최대 근로시간을 넘는지 */
+export const overHours = (s: State, p: Person, date: string) => weekHours(s, p, date) + s.settings.shiftHours > s.settings.maxWeekHours;
 
 // ───────────────────────── 5.4 숙련도 ─────────────────────────
 
 export function skillOf(s: State, p: Person, post: Post): number {
+  // 부서 단위 자리는 라인이 정해지지 않았으므로 같은 구분의 사람이면 단독 가능으로 본다
+  if (isGrp(post.id)) return groupOfPerson(p) === grpInfo(post.id).group ? 2 : 0;
   const manual = p.skills[post.id];
   if (manual !== undefined && manual !== null) return Math.max(0, Math.min(3, manual));
   if (post.kind === 'fixed') return p.fixedPostId === post.id ? 3 : p.role === post.role ? 2 : 0;
@@ -239,10 +329,19 @@ export function score(s: State, p: Person, row: NeedRow, date: string, asSub: bo
   const made = row.productId ? p.productExperience[row.productId] ?? 0 : 0;
   if (made > 0) v += 200 + Math.min(made, 50) * 0.4 + w.sameProduct;
   if (p.factoryId === post.factoryId) v += w.sameFactory;
-  v += p.role === post.role ? w.roleMatch : -20;
+  v += roleMatches(p, post) ? w.roleMatch : -20;
   if (asSub) v -= recentSubs(s, p, date) * w.recentSub;
   v -= Math.max(0, weekHours(s, p, date) - 40) * 0.5;
   return v;
+}
+
+/** 역할이 그 자리와 맞는지. 부서 단위 자리는 구분(BOX&운반 · 품질검사 · 고정)이 같으면 맞는 것으로 본다 */
+export const roleMatches = (p: Person, post: Post) => (isGrp(post.id) ? groupOfPerson(p) === grpInfo(post.id).group : p.role === post.role);
+
+/** 최근 14일 동안 그 자리에 선 횟수(어려운 라인을 돌아가며 배정할 때 쓴다) */
+export function recentOn(s: State, p: Person, postId: string, date: string) {
+  const from = addDays(date, -14);
+  return (ix(s).asgPerson.get(p.id) ?? []).filter((a) => a.postId === postId && a.date > from && a.date < date).length;
 }
 
 export function flagsFor(s: State, p: Person, row: NeedRow, date: string): string[] {
@@ -250,9 +349,9 @@ export function flagsFor(s: State, p: Person, row: NeedRow, date: string): strin
   const sk = skillOf(s, p, row.post);
   if (sk === 0) f.push('no-exp');
   else if (sk === 1) f.push('low-skill');
-  if (p.role !== row.post.role) f.push('role');
-  if (row.gender && p.gender !== row.gender) f.push('gender');
-  if (weekHours(s, p, date) >= 44) f.push('hours');
+  if (!roleMatches(p, row.post)) f.push('role');
+  if ((row.gender && p.gender !== row.gender) || !canDo(p, row.post)) f.push('gender');
+  if (weekHours(s, p, date) > s.settings.maxWeekHours) f.push('hours');
   return f;
 }
 
@@ -307,7 +406,11 @@ export function planAssign(s: State, factoryId: string, date: string, shift: Shi
     }
     for (let i = 0; i < left; i++) open.push(row);
   }
+  // 부서에만 배치된 사람(라인 미정)은 이번에 라인을 정해 준다. 못 정하면 그대로 둔다.
+  const loose = existing.filter((a) => isGrp(a.postId));
+  const looseOf = new Map(loose.filter((a) => !isOut(a.personId)).map((a) => [a.personId, a]));
   for (const a of existing) {
+    if (isGrp(a.postId)) continue;
     if (!rows.some((r) => r.post.id === a.postId)) (a.locked ? keep : remove).push(a);
   }
 
@@ -322,10 +425,20 @@ export function planAssign(s: State, factoryId: string, date: string, shift: Shi
       return other.length === 0;
     })
     .sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const pid of looseOf.keys()) {
+    const p = I.person.get(pid);
+    if (p?.active && !pool.includes(p)) pool.push(p);
+  }
 
   const add: Assignment[] = [];
   const place = (p: Person, row: NeedRow) => {
-    add.push(mkAssignment(s, row, p, date, shift, 'auto', false, '', now));
+    const was = looseOf.get(p.id);
+    if (was) {
+      // 부서 단위 배치였던 사람: 대체·지원으로 온 사람이라는 표시는 그대로 둔다
+      remove.push(was);
+      looseOf.delete(p.id);
+      add.push(mkAssignment(s, row, p, date, shift, was.source, false, was.reason, now));
+    } else add.push(mkAssignment(s, row, p, date, shift, 'auto', false, '', now));
     pool = pool.filter((x) => x.id !== p.id);
   };
 
@@ -337,31 +450,49 @@ export function planAssign(s: State, factoryId: string, date: string, shift: Shi
     else rest.push(row);
   }
 
-  // 5. 단독 가능(숙련도 2 이상) 후보가 적은 자리부터, 같으면 priority 높은 자리부터.
+  // 5. 어려운 라인부터, 그다음 단독 가능(숙련도 2 이상) 후보가 적은 자리부터, 같으면 priority 높은 자리부터.
+  const hard = new Set(s.settings.hardPosts ?? []);
   const order = rest
-    .map((row, i) => ({ row, i, solo: pool.filter((p) => skillOf(s, p, row.post) >= 2).length }))
-    .sort((a, b) => a.solo - b.solo || b.row.post.priority - a.row.post.priority || a.i - b.i);
+    .map((row, i) => ({ row, i, hard: hard.has(row.post.id) ? 1 : 0, solo: pool.filter((p) => skillOf(s, p, row.post) >= 2).length }))
+    .sort((a, b) => b.hard - a.hard || a.solo - b.solo || b.row.post.priority - a.row.post.priority || a.i - b.i);
 
-  // 6. 칸마다 점수가 가장 높은 사람(동점이면 id 순).
-  let vacancies = 0;
+  // 6. 칸마다 점수가 가장 높은 사람(동점이면 id 순). 남자는 품질검사(라인)에 넣지 않는다.
+  const vacant: NeedRow[] = [];
   for (const { row } of order) {
-    let cands = pool;
+    let cands = pool.filter((p) => canDo(p, row.post));
     if (row.gender) {
-      const g = pool.filter((p) => p.gender === row.gender);
+      const g = cands.filter((p) => p.gender === row.gender);
       if (g.length) cands = g;
     }
     let best: Person | null = null;
     let bestScore = -Infinity;
     for (const p of cands) {
-      const v = score(s, p, row, date, false);
+      let v = score(s, p, row, date, false);
+      // 어려운 라인은 최근에 선 사람을 뒤로 돌려 같은 사람이 계속 서지 않게 한다
+      if (hard.has(row.post.id)) v -= recentOn(s, p, row.post.id, date) * 15;
       if (v > bestScore) { best = p; bestScore = v; }
     }
     if (best) place(best, row);
-    else vacancies++;
+    else vacant.push(row);
   }
 
-  // 7. 남은 사람 = 대기 인원, 못 채운 칸 = 빈자리
-  return { rows, keep, add, remove, standby: pool, vacancies };
+  // 7. 부서에 배치된 아웃소싱 인력을 남은 빈자리에 넣는다(품질검사 자리는 여, 그 밖은 남).
+  let vacancies = vacant.length;
+  for (const a of loose.filter((x) => isOut(x.personId))) {
+    const g = outInfo(s, a.personId).gender;
+    const i = vacant.findIndex((row) => outGender(row.post) === g);
+    if (i < 0) { keep.push(a); continue; }
+    const [row] = vacant.splice(i, 1);
+    remove.push(a);
+    add.push({ ...a, id: uid('as'), postId: row.post.id, flags: [...a.flags], counted: false, createdAt: iso(now) });
+    vacancies--;
+  }
+  // 라인을 못 정한 사람은 부서 단위 배치로 남는다
+  keep.push(...looseOf.values());
+  const still = new Set(looseOf.keys());
+
+  // 8. 남은 사람 = 대기 인원, 못 채운 칸 = 빈자리
+  return { rows, keep, add, remove, standby: pool.filter((p) => !still.has(p.id)), vacancies };
 }
 
 // ───────────────────────── 5.7 대체 인력 추천 ─────────────────────────
@@ -386,6 +517,10 @@ export interface Candidate {
   phone: string;
   /** 이번 달 실 근무일수 */
   monthDays: number;
+  /** 쉬는 날 「나올 수 있어요」를 눌러 둔 사람 */
+  avail: boolean;
+  /** 소속 회사 */
+  company: string;
 }
 
 export interface Slot {
@@ -397,7 +532,7 @@ export interface Slot {
 
 export function recommend(s: State, slot: Slot): Candidate[] {
   const I = ix(s);
-  const row = needs(s, slot.factoryId, slot.date, slot.shift).find((r) => r.post.id === slot.postId);
+  const row = needRow(s, slot.factoryId, slot.date, slot.shift, slot.postId);
   if (!row) return [];
   const out: Candidate[] = [];
   for (const p of s.people) {
@@ -411,6 +546,7 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     else if (cannotWorkExtra(s, p, slot.date, slot.shift)) continue;
     else type = 'off';
     if (row.gender && p.gender && p.gender !== row.gender) continue;
+    if (!canDo(p, row.post)) continue; // 남자는 품질검사 업무를 하지 않는다
 
     const skill = skillOf(s, p, row.post);
     const hasExp = skill >= 1 || (p.experience[row.post.id] ?? 0) > 0;
@@ -418,10 +554,12 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     const sameFactory = p.factoryId === slot.factoryId;
     const hours = weekHours(s, p, slot.date);
     const monthDays = monthWorkDays(s, p, slot.date);
+    const avail = type === 'off' && isAvail(s, p.id, slot.date);
     // 앞 기준이 항상 이기도록 점수를 자릿수로 나눈다.
-    // ① 쉬는 사람 → ② 같은 공장 → ③ 이번 달 실 근무일수가 적은 사람 → ④ 같은 제품 경험 → ⑤ 숙련도
+    // ① 쉬는 사람 → ② 「나올 수 있어요」를 눌러 둔 사람 → ③ 같은 부서 → ④ 이번 달 실 근무일수가 적은 사람 → ⑤ 같은 제품 경험 → ⑥ 숙련도
     const v =
-      (type === 'off' ? 1_000_000_000 : 0) +
+      (type === 'off' ? 10_000_000_000 : 0) +
+      (avail ? 1_000_000_000 : 0) +
       (sameFactory ? 100_000_000 : 0) +
       (40 - monthDays) * 1_000_000 +
       (hasProduct ? 100_000 : 0) +
@@ -429,18 +567,19 @@ export function recommend(s: State, slot: Slot): Candidate[] {
       Math.max(0, 99 - recentSubs(s, p, slot.date)) * 10 - hours / 10;
 
     const reasons: string[] = [];
-    if (hasExp) reasons.push('exp');
+    if (avail) reasons.push('avail');
+    if (hasExp && !isGrp(row.post.id)) reasons.push('exp');
     if (hasProduct) reasons.push('product');
     if (!sameFactory) reasons.push(I.factory.get(p.factoryId)?.name ?? '다른 공장');
     const cautions: string[] = [];
-    if (skill <= 1) cautions.push('low-skill');
-    if (p.role !== row.post.role) cautions.push('role');
+    if (overHours(s, p, slot.date) && type === 'off') cautions.push('hours');
+    if (skill <= 1 && !isGrp(row.post.id)) cautions.push('low-skill');
+    if (!roleMatches(p, row.post)) cautions.push('role');
     if (row.gender && p.gender !== row.gender) cautions.push('gender');
-    if (hours >= 44) cautions.push('hours');
 
     out.push({
       personId: p.id, name: p.name, empNo: p.empNo, type, rank: 0, score: v,
-      reasons, cautions, skill, rate: rateOf(s, skill), lang: p.lang, crew: p.crew, phone: p.phone, monthDays,
+      reasons, cautions, skill, rate: rateOf(s, skill), lang: p.lang, crew: p.crew, phone: p.phone, monthDays, avail, company: p.affiliation,
     });
   }
   out.sort((a, b) => b.score - a.score || (a.personId < b.personId ? -1 : 1));

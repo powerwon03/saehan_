@@ -336,3 +336,31 @@ table.grid.plan td.past { opacity: .55; }
 .plan-product { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
 .plan-need { font-size: 11px; font-weight: 700; color: var(--navy-2); }
 .admin-top .btn.on { background: rgba(255, 255, 255, .18); border-color: #fff; }
+
+/* ───────── 추가: 근무자 1주 근무표 · 휴무 사유 ───────── */
+.w-week button { padding: 6px 0 5px; gap: 1px; min-height: 76px; }
+.w-week button:disabled { cursor: default; opacity: 1; color: inherit; background: var(--surface); }
+.w-week button.day, .w-week button.day:disabled { background: var(--day); color: var(--day-ink); border-color: transparent; }
+.w-week button.night, .w-week button.night:disabled { background: var(--navy); color: #fff; border-color: transparent; }
+.w-week button.rest, .w-week button.rest:disabled { background: var(--surface-2); color: #7a8496; border-color: transparent; }
+.w-week button.rest:not(:disabled) { border: 1px dashed #9aa3b2; cursor: pointer; }
+.w-week button.avail, .w-week button.avail:disabled { background: var(--ok-bg); color: var(--ok); border: 2px solid var(--ok); }
+.w-week button.now { box-shadow: 0 0 0 2px var(--navy-2); }
+.w-week .df { font-size: 10px; font-weight: 600; min-height: 13px; line-height: 1.25; text-align: center; white-space: pre-line; }
+.w-why { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+.w-why button { min-height: 48px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); font-size: 16px; font-weight: 700; cursor: pointer; }
+.w-why button.sel { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+/* ───────── 추가: 부서별 배치(관리자) · 근태 평가 ───────── */
+table.grid.dept th { font-size: 14px; }
+.dept-crew { font-weight: 600; font-size: 12px; margin-left: 4px; opacity: .75; }
+.gtag { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 12px; font-weight: 800; margin-right: 2px; }
+.gtag.g-M { background: var(--navy-soft); color: var(--navy); }
+.gtag.g-W { background: #fbe6ef; color: #a02a5c; }
+.slot-tag { margin-left: 5px; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 5px; background: rgba(30, 122, 70, .14); }
+.slot-line { margin-left: 5px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.slot.gone { cursor: pointer; border: 1px dashed #c9ced8; background: var(--surface-2); color: #8a93a3; text-decoration: line-through; text-decoration-color: #c0c6d0; }
+.slot.gone em { font-style: normal; text-decoration: none; display: inline-block; margin-left: 5px; font-size: 11px; color: var(--danger); font-weight: 700; }
+.dept-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.crew-sel { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
+table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; white-space: nowrap; }

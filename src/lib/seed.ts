@@ -20,6 +20,11 @@ export function defaultSettings(): Settings {
     clockOffsetMin: 0,
     agencies: [],
     planWeeks: {},
+    blockOverHours: false,
+    needOverrides: {},
+    hardPosts: [],
+    avail: {},
+    agencyConfirm: {},
   };
 }
 
@@ -252,7 +257,7 @@ export function virtualize(real: State): State {
   s.products = copy(real.products);
   s.standards = copy(real.standards);
   s.plan = copy(real.plan);
-  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {} };
+  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {} };
   // 아웃소싱 업체도 가상 이름으로 바꾼다. 실제 회사에 없으면 눌러 볼 수 있게 두 곳을 넣는다.
   const realAgencies = real.settings.agencies ?? [];
   s.settings.agencies = (realAgencies.length ? realAgencies : DEMO_AGENCIES).map((a, i) => ({

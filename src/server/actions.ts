@@ -1,13 +1,13 @@
 // 관리자·근무자가 보낼 수 있는 동작. 입력을 확인한 뒤 업무 흐름(flows)을 부른다.
 import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from '@/lib/types';
-import { effectivePlan, ix, touch, uid } from '@/lib/engine';
+import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
-  autoAssign, cancelAbsence, cancelLeave, confirmBoard, decideLeave, fillOutsource, FlowError, placeForAbsence, placeManual,
-  placeOutsource, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign,
+  autoAssign, cancelAbsence, cancelLeave, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, placeForAbsence,
+  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
-import { LINE_ROLE, ROLES } from '@/lib/labels';
+import { LEAVE_KINDS, LINE_ROLE, ROLES } from '@/lib/labels';
 import { LANGS } from '@/lib/i18n';
 import { currentDuty, shiftStartMs } from './views';
 
@@ -36,7 +36,10 @@ function factoryOf(s: State, v: unknown): string {
 // ───────────── 근로자 관리 ─────────────
 
 const CREWS: Crew[] = ['A', 'B', 'C', 'DAY'];
-const AFFS = ['직영', '협력사', '임시'] as const;
+function groupOf(v: unknown): Group {
+  if (v === 'M' || v === 'W' || v === 'F') return v;
+  throw new FlowError('부서 구분을 확인하세요.');
+}
 
 function personFields(s: State, a: A, base?: Person): Omit<Person, 'id'> {
   const I = ix(s);
@@ -54,7 +57,7 @@ function personFields(s: State, a: A, base?: Person): Omit<Person, 'id'> {
   const hiredAt = isDate(a.hiredAt) ? a.hiredAt : base?.hiredAt ?? '';
   return {
     empNo, name,
-    affiliation: AFFS.includes(a.affiliation as never) ? (a.affiliation as Person['affiliation']) : '직영',
+    affiliation: str(a.affiliation, 20) || base?.affiliation || '새한',
     crew: CREWS.includes(a.crew as Crew) ? (a.crew as Crew) : 'A',
     role: ROLES.includes(str(a.role)) ? str(a.role) : LINE_ROLE,
     gender: a.gender === 'M' || a.gender === 'F' ? (a.gender as Gender) : '',
@@ -166,6 +169,84 @@ function importPeople(s: State, rows: A[], today: string) {
     }
   });
   return { created, updated, errors };
+}
+
+const ROLE_IN: Record<string, string> = { 반장: '반장', OP: 'OP', 운반포장: '운반', 운반: '운반', 'BOX&운반': '운반', BOX: 'BOX', 검사원: LINE_ROLE, 품질검사: LINE_ROLE };
+const nosp = (v: string) => v.replace(/\s+/g, '');
+
+/** 근무부서 이름 → 시스템의 부서(공장). 생산이 아닌 부서(출하 · 원료 · 식당 · 경비)는 null */
+function deptOf(s: State, dept: string) {
+  const d = nosp(dept);
+  if (!/생산[12]팀|[12]공장|^PET|^PE/.test(d) || /지원/.test(d)) return null;
+  const exact = s.factories.find((f) => nosp(f.name) === d);
+  if (exact) return exact;
+  if (/2팀|2공장/.test(d)) return s.factories.find((f) => /2팀|2공장/.test(nosp(f.name))) ?? s.factories.find((f) => f.id === 'f2') ?? null;
+  if (/PE$/.test(d)) return s.factories.find((f) => /PE$/.test(nosp(f.name))) ?? s.factories.find((f) => f.id === 'f1') ?? null;
+  return s.factories.find((f) => f.id === 'f1') ?? s.factories[0] ?? null;
+}
+
+/**
+ * 실제로 쓰는 「직원 신상 관리」 양식: 성명 · 소속회사 · 근무부서 · 근무조 · 직무코드(예: PET1-AW3) · 구분 · 입사일 · 연락처.
+ * 이름으로 맞춰 고치고, 없는 사람은 새로 등록한다. retireMissing 이면 명단에 없는 생산 부서 재직자를 퇴사 처리한다.
+ * 직무코드의 M/W 로 성별을, 구분으로 역할을 정한다(구분이 없으면 W = 검사원, M = 운반).
+ */
+function importRoster(s: State, rows: A[], retireMissing: boolean, today: string) {
+  let created = 0, updated = 0, retired = 0, skipped = 0;
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  const nums = s.people.map((p) => parseInt(p.empNo.replace(/\D/g, ''), 10)).filter((n) => !isNaN(n));
+  let next = (nums.length ? Math.max(...nums) : 270000) + 1;
+  rows.slice(0, 2000).forEach((row, i) => {
+    try {
+      const name = pickCol(row, '성명', '이름');
+      if (!name) return;
+      const factory = deptOf(s, pickCol(row, '근무부서', '부서'));
+      if (!factory) { skipped++; return; } // 생산 부서가 아니면 배치 대상이 아니다
+      const crewIn = pickCol(row, '근무조', '조');
+      const crew: Crew | undefined = CREW_IN[crewIn.toUpperCase()] ?? CREW_IN[crewIn] ?? (/주전|주간/.test(crewIn) ? 'DAY' : undefined);
+      if (!crew) throw new FlowError(`근무조를 알 수 없습니다: ${crewIn || '(빈칸)'}`);
+      const code = pickCol(row, '직무코드', '근무조직무코드');
+      const m = /-[ABCD]([MW])\d+$/i.exec(code);
+      const gender: Gender = m ? (m[1].toUpperCase() === 'M' ? 'M' : 'F') : GENDER_IN[pickCol(row, '성별')] ?? '';
+      const role = ROLE_IN[nosp(pickCol(row, '구분', '역할'))] ?? (gender === 'F' ? LINE_ROLE : gender === 'M' ? '운반' : LINE_ROLE);
+      const key = nosp(name);
+      if (seen.has(key)) throw new FlowError(`같은 이름이 두 번 나옵니다: ${name}`);
+      seen.add(key);
+      const cur = s.people.find((p) => nosp(p.name) === key);
+      const phone = pickCol(row, '연락처', '전화');
+      const hiredAt = normDate(pickCol(row, '입사일'));
+      const company = pickCol(row, '소속회사', '소속');
+      if (cur) {
+        const moved = cur.factoryId !== factory.id;
+        Object.assign(cur, {
+          affiliation: company || cur.affiliation, factoryId: factory.id, crew, role, gender: gender || cur.gender,
+          phone: phone || cur.phone, hiredAt: hiredAt || cur.hiredAt, active: true, leftAt: null,
+          fixedPostId: moved ? null : cur.fixedPostId,
+        });
+        updated++;
+      } else {
+        s.people.push({
+          id: uid('p'), empNo: String(next++), name, affiliation: company || '새한', crew, role, gender, phone, factoryId: factory.id, lang: 'ko',
+          fixedPostId: null, lastPostId: null, experience: {}, productExperience: {}, skills: {}, active: true, hiredAt: hiredAt || '', leftAt: null,
+        });
+        created++;
+      }
+    } catch (e) {
+      errors.push(`${i + 1}번째 사람: ${e instanceof Error ? e.message : '오류'}`);
+    }
+  });
+  if (retireMissing && seen.size) {
+    for (const p of s.people) {
+      if (!p.active || seen.has(nosp(p.name))) continue;
+      p.active = false;
+      p.leftAt = today;
+      s.assignments = s.assignments.filter((x) => !(x.personId === p.id && x.date >= today));
+      for (const r of s.requests) if (r.personId === p.id && r.status === 'sent') r.status = 'cancelled';
+      retired++;
+    }
+  }
+  touch(s);
+  return { created, updated, retired, skipped, errors };
 }
 
 const STATUS_IN: Record<string, 'run' | 'off' | 'unmanned'> = { 가동: 'run', 쉼: 'off', 무인: 'unmanned', run: 'run', off: 'off', unmanned: 'unmanned', '': 'run' };
@@ -313,8 +394,64 @@ function saveSettings(s: State, a: A) {
 // ───────────── 관리자 동작 ─────────────
 
 export function adminAction(s: State, now: number, a: A): unknown {
+  const result = runAdmin(s, now, a);
+  touch(s);
+  tidyGroups(s, now); // 다른 방법으로 인원이 찬 부서의 요청은 취소하고 닫는다
+  pruneSettings(s, seoul(now).date);
+  return result;
+}
+
+function runAdmin(s: State, now: number, a: A): unknown {
   const today = seoul(now).date;
+  const slot = () => ({ factoryId: factoryOf(s, a.factoryId), date: dateOf(a.date), shift: shiftOf(a.shift) });
   switch (a.type) {
+    // 부서 단위 배치(관리자): 사람을 부서 · 구분까지만 넣는다
+    case 'placeGroup':
+      placeGroup(s, { ...slot(), group: groupOf(a.group), personId: str(a.personId) }, now);
+      return;
+    case 'outsourceGroup':
+      return { placed: outsourceGroup(s, { ...slot(), group: groupOf(a.group), agencyId: str(a.agencyId), count: int(a.count, 1, 20, 1) }, now) };
+    case 'requestGroup': {
+      const ids = (Array.isArray(a.personIds) ? a.personIds : []).map((x) => str(x)).filter(Boolean).slice(0, 20);
+      const r = requestGroup(s, { ...slot(), group: groupOf(a.group) }, ids, now);
+      if (!r.sent) throw new FlowError('요청을 보낼 수 있는 사람이 없습니다.');
+      return { sent: r.sent };
+    }
+    case 'groupNeed': {
+      const o = slot();
+      const key = `${o.date}|${o.shift}|${grpId(o.factoryId, groupOf(a.group))}`;
+      const next = { ...(s.settings.needOverrides ?? {}) };
+      if (a.need === null || a.need === undefined || a.need === '') delete next[key]; else next[key] = int(a.need, 0, 99);
+      s.settings.needOverrides = next;
+      return;
+    }
+    case 'giveRest':
+      giveRest(s, { personId: str(a.personId), date: dateOf(a.date), shift: shiftOf(a.shift) }, now);
+      return;
+    case 'personCrew': {
+      if (!CREWS.includes(a.crew as Crew)) throw new FlowError('조를 확인하세요.');
+      setCrew(s, str(a.id), a.crew as Crew, today);
+      return;
+    }
+    case 'hardPost': {
+      const id = str(a.postId);
+      if (!ix(s).post.has(id)) throw new FlowError('라인을 확인하세요.');
+      const set = new Set(s.settings.hardPosts ?? []);
+      if (bool(a.on)) set.add(id); else set.delete(id);
+      s.settings.hardPosts = [...set];
+      return;
+    }
+    case 'agencyToken': {
+      const ag = s.settings.agencies.find((x) => x.id === a.id);
+      if (!ag) throw new FlowError('업체를 확인하세요.');
+      if (!ag.token || bool(a.renew)) {
+        s.settings.agencies = s.settings.agencies.map((x) => (x.id === ag.id ? { ...x, token: (uid('k') + uid('k')).replace(/[^a-z0-9]/gi, '') } : x));
+      }
+      return { token: s.settings.agencies.find((x) => x.id === ag.id)!.token };
+    }
+    case 'importRoster':
+      return importRoster(s, (Array.isArray(a.rows) ? a.rows : []) as A[], bool(a.retireMissing), today);
+
     case 'setPlan': {
       const status = a.status === 'off' ? 'off' : a.status === 'unmanned' ? 'unmanned' : 'run';
       setPlan(s, { date: dateOf(a.date), shift: shiftOf(a.shift), postId: str(a.postId), productId: str(a.productId) || null, status });
@@ -375,7 +512,16 @@ export function adminAction(s: State, now: number, a: A): unknown {
     }
 
     // 필요 인원 · 주 단위 생산계획
-    case 'needSet': setNeed(s, a); return;
+    case 'needSet': {
+      if (!a.date) { setNeed(s, a); return; } // 날짜 없이 오면 「이 라인 · 이 제품」의 기준을 바꾼다
+      const postId = str(a.postId);
+      if (!ix(s).post.has(postId)) throw new FlowError('자리를 확인하세요.');
+      const key = `${dateOf(a.date)}|${shiftOf(a.shift)}|${postId}`;
+      const next = { ...(s.settings.needOverrides ?? {}) };
+      if (a.need === null || a.need === '') delete next[key]; else next[key] = int(a.need, 0, 20);
+      s.settings.needOverrides = next;
+      return;
+    }
     case 'planCells': {
       const status = a.status === 'off' ? 'off' : 'run';
       const cells = (Array.isArray(a.cells) ? a.cells : []).slice(0, 14) as A[];
@@ -469,13 +615,26 @@ export function workerAction(s: State, now: number, personId: string, a: A): unk
       if (ab) cancelAbsence(s, ab.id, now);
       return;
     }
-    case 'respond':
-      return { result: respondRequest(s, str(a.requestId), personId, bool(a.accept), now) };
+    case 'respond': {
+      const result = respondRequest(s, str(a.requestId), personId, bool(a.accept), now);
+      tidyGroups(s, now);
+      return { result };
+    }
     case 'leave': {
       const d = dateOf(a.date);
       const today = seoul(now).date;
       if (d <= today || d > addDays(today, 14)) throw new FlowError('앞으로 14일 안의 날짜만 신청할 수 있습니다.');
-      requestLeave(s, personId, d, now);
+      const kind = LEAVE_KINDS.includes(a.kind as never) ? str(a.kind) : '기타';
+      requestLeave(s, personId, d, now, kind);
+      return;
+    }
+    case 'avail': {
+      // 쉬는 날 「나올 수 있어요」: 결원이 생기면 먼저 연락받는다
+      const d = dateOf(a.date);
+      const today = seoul(now).date;
+      if (d < today || d > addDays(today, 14)) throw new FlowError('앞으로 14일 안의 날짜만 표시할 수 있습니다.');
+      if (bool(a.on) && scheduledShift(s, p, d)) throw new FlowError('그날은 원래 근무일입니다.');
+      setAvail(s, personId, d, bool(a.on));
       return;
     }
     case 'leaveCancel':

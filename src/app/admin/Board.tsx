@@ -1,5 +1,6 @@
 'use client';
-// 배치 화면: 공장·교대·날짜 선택, 요약, 라인별 생산계획과 배치, 자동 배치·확정, 결근 카드와 대체 인력 추천,
+// 라인 배치(반장): 관리자가 「배치」에서 부서까지 정한 사람들을 어느 라인에 세울지 정한다.
+// 공장·교대·날짜 선택, 요약, 라인별 생산계획과 배치, 자동 배치·확정, 결근 카드와 대체 인력 추천,
 // 아웃소싱(일용직) 인원 요청과 업체에 보낼 문자.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
@@ -93,6 +94,8 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
   const everyone = [
     ...d.rows.flatMap((r: Any) => r.assigned.filter((a: Any) => !a.out).map((a: Any) => ({ id: a.personId, name: a.name, role: a.role, at: r.code }))),
     ...d.standby.map((p: Any) => ({ id: p.personId, name: p.name, role: p.role, at: '' })),
+    // 관리자가 부서까지만 넣어 둔 사람(라인 미정)
+    ...d.deptOnly.filter((p: Any) => !p.out).map((p: Any) => ({ id: p.personId, name: p.name, role: p.role, at: '' })),
   ];
 
   const setPlan = (row: Any, value: string) => act({
@@ -100,7 +103,7 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
     productId: value === 'off' ? row.productId : value || null,
     status: value === 'off' ? 'off' : 'run',
   });
-  const setNeed = (row: Any, n: number) => act({ type: 'needSet', postId: row.postId, productId: row.productId, need: Math.max(0, n) });
+  const setNeed = (row: Any, n: number) => act({ type: 'needSet', date: d.date, shift: d.shift, postId: row.postId, need: Math.max(0, n) });
 
   /** 배치표를 글로 만든다(메신저·문자에 붙여 넣기 좋게) */
   const boardText = () => [
@@ -156,7 +159,7 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
         </div>
       </div>
 
-      {d.hasAssignments && vacancies > 0 && (
+      {rows.some((r: Any) => r.assigned.length > 0) && vacancies > 0 && (
         <div className="card out-bar">
           <span><strong>빈자리 {vacancies}곳</strong> — 먼저 빈자리를 눌러 쉬는 사람에게 연락하고, 그래도 모자라면 아웃소싱 업체에 요청하세요.</span>
           <button className="btn" onClick={() => setFill(true)}>남은 빈자리 아웃소싱 요청</button>
@@ -177,7 +180,10 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
             const off = r.status === 'off';
             return (
               <tr key={r.postId} style={{ background: off ? 'var(--off-bg)' : undefined }}>
-                <td className="c-line"><strong>{r.code}</strong> <span className="muted">{r.name}</span></td>
+                <td className="c-line">
+                  <strong>{r.code}</strong> <span className="muted">{r.name}</span>
+                  {d.hardPosts.includes(r.postId) && <span className="badge badge-warn" style={{ marginLeft: 6 }} title="어려운 라인: 같은 사람이 계속 서지 않게 돌아가며 배정합니다">어려움</span>}
+                </td>
                 <td className="c-plan">
                   {r.kind === 'line' ? (
                     <select value={off ? 'off' : r.productId ?? ''} onChange={(e) => setPlan(r, e.target.value)} aria-label={`${r.code} 생산계획`}
@@ -190,7 +196,7 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
                 </td>
                 <td className="c-need">
                   {off ? <span className="muted">-</span> : (
-                    <span className="need-step" title={r.kind === 'line' ? '이 라인에서 이 제품을 만들 때 필요한 인원입니다. 바꾸면 기억합니다. (0명 = 옆 라인 담당자가 함께 봄)' : '이 자리의 기본 인원입니다.'}>
+                    <span className="need-step" title="이 교대에만 적용됩니다. 같은 제품이어도 현장 상황에 맞게 바꾸세요. (0명 = 옆 라인 담당자가 함께 봄)">
                       <button aria-label={`${r.code} 필요 인원 줄이기`} disabled={r.need <= 0} onClick={() => setNeed(r, r.need - 1)}>−</button>
                       <span>{r.need}<span className="c-need-unit">명 필요</span></span>
                       <button aria-label={`${r.code} 필요 인원 늘리기`} onClick={() => setNeed(r, r.need + 1)}>+</button>
@@ -206,6 +212,9 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
                   {Array.from({ length: r.vacancies }, (_, i) => (
                     <button key={i} className="slot empty" style={{ cursor: 'pointer' }} onClick={() => setPick({ row: r })}>빈자리 +</button>
                   ))}
+                  {r.assigned.length > 0 && r.assigned.every((a: Any) => a.out) && r.kind === 'line' && (
+                    <span className="rec-warn" style={{ fontSize: 12, marginLeft: 6 }}>⚠ 일용직만 있음 — 기존 근무자와 바꿔 주세요</span>
+                  )}
                 </td>
               </tr>
             );
@@ -214,7 +223,8 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
       </table>
 
       <p className="muted" style={{ fontSize: 13 }}>
-        대기 {d.standby.length}명{d.standby.length ? `: ${d.standby.map((p: Any) => p.name).join(', ')}` : ''} · 이름을 누르면 결근·병가·조퇴·지각을 등록하고 대체 인력을 추천받을 수 있어요. 빈자리를 누르면 넣을 사람을 추천합니다.
+        대기 {d.standby.length}명{d.standby.length ? `: ${d.standby.map((p: Any) => p.name).join(', ')}` : ''}
+        {d.deptOnly.length > 0 && ` · 부서 배치(라인 미정) ${d.deptOnly.length}명: ${d.deptOnly.map((p: Any) => p.name).join(', ')} — 「자동 배치」를 누르면 라인에 들어갑니다`} · 이름을 누르면 결근·병가·조퇴·지각을 등록하고 대체 인력을 추천받을 수 있어요. 빈자리를 누르면 넣을 사람을 추천합니다.
       </p>
 
       {d.outsourcing.length > 0 && (

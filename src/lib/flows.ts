@@ -1,13 +1,13 @@
 // 업무 흐름 — 상태(State)를 바꾸는 동작들. 저장·화면과는 무관하다.
 // 배치 확정, 직접 고치기, 5.6 결근 처리, 대체 요청·응답·만료, 5.8 휴무.
 import type {
-  Absence, AbsenceKind, Assignment, AssignSource, Board, LeaveRequest, Message, Person, Shift, State, SubRequest,
+  Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, dutyOn, effectivePlan, isOut, ix, mkAssignment, needs, outGender, outId, outInfo,
-  planAssign, scheduledShift, touch, uid,
+  boardId, cannotWorkExtra, dutyOn, effectivePlan, filledAt, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  outGender, outId, outInfo, planAssign, scheduledShift, touch, uid, type Group,
 } from './engine';
-import { iso } from './dates';
+import { addDays, iso, seoulMs } from './dates';
 import { KIND_LABEL, SHIFT_LABEL } from './labels';
 
 export class FlowError extends Error {}
@@ -65,7 +65,7 @@ function delAsg(s: State, id: string) {
 }
 
 function rowFor(s: State, factoryId: string, date: string, shift: Shift, postId: string) {
-  const row = needs(s, factoryId, date, shift).find((r) => r.post.id === postId);
+  const row = needRow(s, factoryId, date, shift, postId);
   if (!row) throw new FlowError('없는 자리입니다.');
   return row;
 }
@@ -142,8 +142,10 @@ export function placeManual(
     if (cur.postId === o.postId) return cur;
     delAsg(s, cur.id);
     source = 'move';
-  } else if (scheduledShift(s, p, o.date) === o.shift && p.factoryId === o.factoryId) {
-    source = 'move'; // 대기 인원 이동
+  } else if (scheduledShift(s, p, o.date) === o.shift) {
+    source = 'move'; // 대기 인원 이동(다른 부서에서 지원 온 경우 포함)
+  } else if (isGrp(o.postId)) {
+    source = 'sub'; // 쉬는 사람을 부서에 넣음 = 대체 근무
   }
   const a = mkAssignment(s, row, p, o.date, o.shift, source, true, '직접 배치', now);
   addAsg(s, a);
@@ -193,30 +195,37 @@ export function reportAbsence(
   const cur = I.asgPD.get(`${p.id}|${o.date}`)?.[0];
   const shift = cur?.shift ?? o.shift;
   const factoryId = cur?.factoryId ?? p.factoryId;
-  const boardHas = (I.asgBoard.get(boardId(o.date, shift, factoryId)) ?? []).length > 0;
 
   // 그 사람의 배치를 지우고 복구용으로 보관한다.
   const restore = cur ? { ...cur, flags: [...cur.flags] } : null;
   if (cur) delAsg(s, cur.id);
 
-  let status: Absence['status'];
-  if (!boardHas) status = 'pre-board'; // 배치 전 — 자동 배치 때 반영
-  else if (!cur) status = 'not-needed'; // 자리가 없던 대기 인원
-  else {
-    const row = needs(s, factoryId, o.date, shift).find((r) => r.post.id === cur.postId);
-    const left = (ix(s).asgBoard.get(boardId(o.date, shift, factoryId)) ?? []).filter((a) => a.postId === cur.postId).length;
-    status = row && left < row.need ? 'decided' : 'not-needed';
-  }
-
+  // 빠진 자리: 라인에 서 있었으면 그 라인, 아니면 그 사람의 부서 · 구분(라인은 반장이 정한다)
+  const onLine = !!cur && !isGrp(cur.postId);
+  const slotId = cur ? cur.postId : grpId(factoryId, groupOfPerson(p));
   const ab: Absence = {
-    id: uid('ab'), date: o.date, shift, factoryId, personId: p.id, postId: cur?.postId ?? null,
-    kind: o.kind, reportedBy: o.reportedBy, reason: o.reason ?? '', status,
+    id: uid('ab'), date: o.date, shift, factoryId, personId: p.id, postId: onLine ? slotId : null,
+    kind: o.kind, reportedBy: o.reportedBy, reason: o.reason ?? '', status: 'not-needed',
     resolvedPersonId: null, round: 0, restore, createdAt: iso(now), resolvedAt: null,
   };
   s.absences.push(ab);
-  touch(s);
-  const post = cur ? ix(s).post.get(cur.postId) : null;
-  notify(s, null, `${p.name} ${KIND_LABEL[o.kind]} 신고 · ${o.date} ${SHIFT_LABEL[shift]}${post ? ` · ${post.code}` : ''}`, 'admin', now);
+  touch(s); // 이제 이 사람은 그 교대에 나와 있는 사람에서 빠진다
+  const row = needRow(s, factoryId, o.date, shift, slotId);
+  if (row && filledAt(s, factoryId, o.date, shift, slotId) < row.need) {
+    ab.status = 'decided'; // 인원이 모자라 대신 설 사람이 필요하다
+    ab.postId = slotId;
+  }
+  const post = onLine ? ix(s).post.get(slotId) : null;
+  const what = o.kind === 'rest' ? '휴무 부여' : `${KIND_LABEL[o.kind]} 신고`;
+  notify(s, null, `${p.name} ${what} · ${o.date} ${SHIFT_LABEL[shift]}${post ? ` · ${post.code}` : ''}`, 'admin', now);
+  return ab;
+}
+
+/** 인원이 남는 날 쉬게 한다(회사가 준 휴무). 근태 평가에서 빠진 날로 세지 않는다. */
+export function giveRest(s: State, o: { personId: string; date: string; shift: Shift }, now: number) {
+  const ab = reportAbsence(s, { ...o, kind: 'rest', reportedBy: 'support', reason: '인원 여유' }, now);
+  if (!ab) throw new FlowError('이미 그날 빠지는 것으로 등록된 사람입니다.');
+  notify(s, o.personId, `${o.date} ${SHIFT_LABEL[ab.shift]} 근무는 쉬는 날로 바뀌었습니다`, 'push', now);
   return ab;
 }
 
@@ -269,17 +278,161 @@ function resolve(s: State, ab: Absence, p: { id: string; name: string }, now: nu
   touch(s);
 }
 
+/** 사람이 들어온 뒤: 부서 단위 자리는 아직 모자라면 계속 열어 두고(여러 명이 수락할 수 있다), 다 찼으면 해결로 닫는다 */
+function filled(s: State, ab: Absence, p: { id: string; name: string }, now: number) {
+  if (isGrp(ab.postId)) {
+    const row = needRow(s, ab.factoryId, ab.date, ab.shift, ab.postId!);
+    if (row && filledAt(s, ab.factoryId, ab.date, ab.shift, ab.postId!) < row.need) {
+      notify(s, null, `${p.name} 투입 · 아직 ${row.need - filledAt(s, ab.factoryId, ab.date, ab.shift, ab.postId!)}명 부족`, 'admin', now);
+      if (!s.requests.some((r) => r.absenceId === ab.id && r.status === 'sent')) ab.status = 'decided';
+      touch(s);
+      return;
+    }
+  }
+  resolve(s, ab, p, now);
+}
+
 /** 「바로 배치」(대기 인원) 또는 「배치」(전화 확인 후 직접 넣기) */
 export function placeForAbsence(s: State, absenceId: string, personId: string, now: number) {
   const ab = openAbsence(s, absenceId);
   const p = person(s, personId);
   if (!p.active) throw new FlowError('퇴사 처리된 근무자입니다.');
   const row = rowFor(s, ab.factoryId, ab.date, ab.shift, ab.postId!);
-  const standby = scheduledShift(s, p, ab.date) === ab.shift && p.factoryId === ab.factoryId;
+  const standby = scheduledShift(s, p, ab.date) === ab.shift;
   addAsg(s, mkAssignment(s, row, p, ab.date, ab.shift, standby ? 'move' : 'sub', true, '대체 투입', now));
   const mine = s.requests.find((r) => r.absenceId === ab.id && r.personId === p.id && r.status === 'sent');
   if (mine) { mine.status = 'accepted'; mine.respondedAt = iso(now); }
-  resolve(s, ab, p, now);
+  filled(s, ab, p, now);
+}
+
+// ───────────── 부서 단위 배치(관리자) ─────────────
+// 관리자는 사람을 부서 · 구분까지만 넣는다. 어느 라인에 설지는 반장이 「라인 배치」에서 정한다.
+
+const openAt = (s: State, o: { factoryId: string; date: string; shift: Shift }, postId: string) =>
+  s.absences.find((x) => x.date === o.date && x.shift === o.shift && x.factoryId === o.factoryId && x.postId === postId
+    && (x.status === 'decided' || x.status === 'in-progress'));
+
+/** 사람을 부서 · 구분에 넣는다(쉬는 사람이면 대체 근무, 같은 교대의 다른 부서 사람이면 지원). */
+export function placeGroup(
+  s: State, o: { factoryId: string; date: string; shift: Shift; group: Group; personId: string }, now: number,
+) {
+  const postId = grpId(o.factoryId, o.group);
+  const ab = openAt(s, o, postId);
+  const free = !ix(s).asgPD.get(`${o.personId}|${o.date}`)?.length;
+  if (ab && free) placeForAbsence(s, ab.id, o.personId, now);
+  else placeManual(s, { ...o, postId }, now);
+}
+
+/** 부서 · 구분에 아웃소싱 인력을 요청한다(인원수만). 배치표에는 「업체명-남」「업체명-여」로 적힌다. */
+export function outsourceGroup(
+  s: State, o: { factoryId: string; date: string; shift: Shift; group: Group; agencyId: string; count: number }, now: number,
+) {
+  const ag = agencyOf(s, o.agencyId);
+  const postId = grpId(o.factoryId, o.group);
+  rowFor(s, o.factoryId, o.date, o.shift, postId);
+  getBoard(s, o.date, o.shift, o.factoryId);
+  const n = Math.max(1, Math.min(20, Math.round(o.count) || 1));
+  for (let i = 0; i < n; i++) {
+    const a: Assignment = {
+      id: uid('as'), date: o.date, shift: o.shift, factoryId: o.factoryId, postId,
+      personId: outId(ag.id, o.group === 'W' ? 'F' : 'M'), source: 'out', locked: true, reason: '아웃소싱', flags: [],
+      counted: false, createdAt: iso(now),
+    };
+    s.assignments.push(a);
+    touch(s);
+    const ab = openAt(s, o, postId);
+    if (ab) filled(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
+  }
+  return n;
+}
+
+/**
+ * 빠진 사람 없이 부서 인원이 모자랄 때 쉬는 사람들에게 요청을 보낸다.
+ * 요청을 걸어 둘 「인원 부족」 기록을 만들고(이미 열린 기록이 있으면 그것을 쓴다) 요청을 보낸다.
+ */
+export function requestGroup(
+  s: State, o: { factoryId: string; date: string; shift: Shift; group: Group }, personIds: string[], now: number,
+) {
+  const postId = grpId(o.factoryId, o.group);
+  let ab = openAt(s, o, postId);
+  if (!ab) {
+    const row = rowFor(s, o.factoryId, o.date, o.shift, postId);
+    if (filledAt(s, o.factoryId, o.date, o.shift, postId) >= row.need) throw new FlowError('이 부서는 지금 인원이 모자라지 않습니다.');
+    ab = {
+      id: uid('ab'), date: o.date, shift: o.shift, factoryId: o.factoryId, personId: '', postId, kind: 'short',
+      reportedBy: 'support', reason: '', status: 'decided', resolvedPersonId: null, round: 0, restore: null,
+      createdAt: iso(now), resolvedAt: null,
+    };
+    s.absences.push(ab);
+    touch(s);
+  }
+  return { absenceId: ab.id, sent: sendRequests(s, ab.id, personIds, now) };
+}
+
+/**
+ * 부서 단위로 열려 있던 결근 · 인원 부족 기록 정리: 다른 방법으로 인원이 다 찼으면 보낸 요청을 취소하고 닫는다.
+ * 아무도 들어오지 않은 「인원 부족」 기록은 지운다.
+ */
+export function tidyGroups(s: State, now: number) {
+  let changed = false;
+  for (const ab of [...s.absences]) {
+    if ((ab.status !== 'decided' && ab.status !== 'in-progress') || !isGrp(ab.postId)) continue;
+    const row = needRow(s, ab.factoryId, ab.date, ab.shift, ab.postId!);
+    if (row && filledAt(s, ab.factoryId, ab.date, ab.shift, ab.postId!) < row.need) continue;
+    for (const r of s.requests) {
+      if (r.absenceId === ab.id && r.status === 'sent') { r.status = 'cancelled'; notify(s, r.personId, '요청이 취소되었습니다', 'push', now); }
+    }
+    const came = s.requests.some((r) => r.absenceId === ab.id && r.status === 'accepted');
+    if (ab.kind === 'short' && !came) {
+      s.requests = s.requests.filter((r) => r.absenceId !== ab.id);
+      s.absences = s.absences.filter((x) => x.id !== ab.id);
+    } else if (ab.kind === 'short') { ab.status = 'resolved'; ab.resolvedAt = iso(now); }
+    else ab.status = 'not-needed';
+    changed = true;
+  }
+  if (changed) touch(s);
+  return changed;
+}
+
+/** 조를 바꾼다. 오늘 이후에 새 조의 근무와 맞지 않는 자동 배치는 지워 배치표에 바로 반영되게 한다. */
+export function setCrew(s: State, personId: string, crew: Crew, today: string) {
+  const p = person(s, personId);
+  if (p.crew === crew) return;
+  p.crew = crew;
+  touch(s);
+  for (const a of [...(ix(s).asgPerson.get(p.id) ?? [])]) {
+    if (a.date < today || a.source === 'sub' || a.source === 'manual') continue;
+    if (scheduledShift(s, p, a.date) !== a.shift) delAsg(s, a.id);
+  }
+}
+
+/** 쉬는 날 「나올 수 있어요」 표시를 켜거나 끈다. */
+export function setAvail(s: State, personId: string, date: string, on: boolean) {
+  person(s, personId);
+  const cur = new Set(s.settings.avail?.[date] ?? []);
+  if (on) cur.add(personId); else cur.delete(personId);
+  const next = { ...(s.settings.avail ?? {}) };
+  if (cur.size) next[date] = [...cur]; else delete next[date];
+  s.settings.avail = next;
+  touch(s);
+}
+
+/** 오래된 교대별 값 · 출근 가능 표시 · 업체 확인을 지운다(설정 한 줄에 계속 쌓이지 않게). */
+export function pruneSettings(s: State, today: string) {
+  const old = addDays(today, -45);
+  const keep = <T,>(m: Record<string, T> | undefined, dateOf: (k: string) => string, from: string) =>
+    Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => dateOf(k) >= from));
+  const st = s.settings;
+  if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
+  if (Object.keys(st.avail ?? {}).some((k) => k < addDays(today, -1))) st.avail = keep(st.avail, (k) => k, addDays(today, -1));
+  if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);
+}
+
+/** 요청 응답 기한: 당일 요청은 설정한 분(기본 20분), 교대가 한참 남은 미리 요청은 하루(늦어도 교대 3시간 전)까지 */
+export function requestExpiry(s: State, date: string, shift: Shift, now: number) {
+  const start = seoulMs(date, shift === 'day' ? s.settings.dayStart : s.settings.nightStart);
+  if (start - now > 6 * 3600000) return Math.min(now + 24 * 3600000, start - 3 * 3600000);
+  return now + s.settings.expiryMin * 60000;
 }
 
 // ───────────── 아웃소싱(일용직) 인력 ─────────────
@@ -298,18 +451,30 @@ export function placeOutsource(
   const ag = agencyOf(s, o.agencyId);
   const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
   const board = getBoard(s, o.date, o.shift, o.factoryId);
-  const here = (ix(s).asgBoard.get(board.id) ?? []).filter((a) => a.postId === o.postId).length;
-  if (here >= row.need) throw new FlowError('이 자리는 이미 다 찼습니다.');
-  const a: Assignment = {
-    id: uid('as'), date: o.date, shift: o.shift, factoryId: o.factoryId, postId: o.postId,
-    personId: outId(ag.id, outGender(row.post)), source: 'out', locked: true, reason: '아웃소싱', flags: [],
-    counted: false, createdAt: iso(now),
-  };
-  s.assignments.push(a);
+  if (filledAt(s, o.factoryId, o.date, o.shift, o.postId) >= row.need) throw new FlowError('이 자리는 이미 다 찼습니다.');
+  const gender = outGender(row.post);
+  const spare = isGrp(o.postId) ? undefined : (ix(s).asgBoard.get(board.id) ?? []).find((x) => {
+    if (!isGrp(x.postId) || !isOut(x.personId)) return false;
+    const info = outInfo(s, x.personId);
+    return info.agencyId === ag.id && info.gender === gender;
+  });
+  let a: Assignment;
+  if (spare) {
+    // 부서 단위로 먼저 요청해 둔 인원을 이 라인에 세운다(새로 요청하지 않는다)
+    spare.postId = o.postId;
+    a = spare;
+  } else {
+    a = {
+      id: uid('as'), date: o.date, shift: o.shift, factoryId: o.factoryId, postId: o.postId,
+      personId: outId(ag.id, gender), source: 'out', locked: true, reason: '아웃소싱', flags: [],
+      counted: false, createdAt: iso(now),
+    };
+    s.assignments.push(a);
+  }
   touch(s);
   const ab = s.absences.find((x) => x.date === o.date && x.shift === o.shift && x.factoryId === o.factoryId
     && x.postId === o.postId && (x.status === 'decided' || x.status === 'in-progress'));
-  if (ab) resolve(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
+  if (ab) filled(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
   return a;
 }
 
@@ -337,7 +502,7 @@ export function sendRequests(s: State, absenceId: string, personIds: string[], n
     if (cannotWorkExtra(s, p, ab.date, ab.shift)) return;
     const r: SubRequest = {
       id: uid('rq'), absenceId: ab.id, personId: pid, round, rank: i + 1, status: 'sent',
-      sentAt: iso(now), expiresAt: iso(now + s.settings.expiryMin * 60000), respondedAt: null,
+      sentAt: iso(now), expiresAt: iso(requestExpiry(s, ab.date, ab.shift, now)), respondedAt: null,
     };
     s.requests.push(r);
     notify(s, pid, `대체 근무 요청: ${ab.date} ${SHIFT_LABEL[ab.shift]} · ${post?.code ?? ''} ${post?.name ?? ''}`, 'push', now);
@@ -384,7 +549,7 @@ export function respondRequest(s: State, requestId: string, personId: string, ac
   const row = rowFor(s, ab.factoryId, ab.date, ab.shift, ab.postId);
   addAsg(s, mkAssignment(s, row, p, ab.date, ab.shift, 'sub', true, '대체 투입', now));
   r.status = 'accepted';
-  resolve(s, ab, p, now);
+  filled(s, ab, p, now);
   return 'accepted';
 }
 
@@ -403,11 +568,11 @@ export function expireRequests(s: State, now: number) {
 
 // ───────────── 5.8 휴무 ─────────────
 
-export function requestLeave(s: State, personId: string, date: string, now: number): LeaveRequest | null {
+export function requestLeave(s: State, personId: string, date: string, now: number, kind = '휴무'): LeaveRequest | null {
   person(s, personId);
   // 같은 날 중복 신청은 무시
   if (s.leaves.some((l) => l.personId === personId && l.date === date && l.status !== 'rejected')) return null;
-  const l: LeaveRequest = { id: uid('lv'), personId, date, kind: '휴무', status: 'pending', createdAt: iso(now) };
+  const l: LeaveRequest = { id: uid('lv'), personId, date, kind, status: 'pending', createdAt: iso(now) };
   s.leaves.push(l);
   const p = person(s, personId);
   notify(s, null, `${p.name} 휴무 신청 · ${date}`, 'admin', now);

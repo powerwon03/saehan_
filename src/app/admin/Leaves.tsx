@@ -25,8 +25,8 @@ export default function Leaves({ act, refresh, say, go }: TabProps) {
 
   /** 그 신고가 난 공장·날짜·교대의 배치 화면을 연다 */
   const openBoard = (r: Any) => {
-    window.history.replaceState(null, '', `/admin?${qs({ factory: r.factoryId, date: r.date, shift: r.shift })}`);
-    go('board');
+    window.history.replaceState(null, '', `/admin?${qs({ date: r.date, shift: r.shift })}`);
+    go('dept');
   };
 
   return (
@@ -68,7 +68,7 @@ export default function Leaves({ act, refresh, say, go }: TabProps) {
         <div className="table-scroll">
           <table className="grid">
             <thead>
-              <tr><th>날짜</th><th>이름</th><th>공장 · 조</th><th>그날 근무</th><th>상태</th><th style={{ width: 160 }} /></tr>
+              <tr><th>날짜</th><th>이름</th><th>부서 · 조</th><th>그날 근무</th><th>사유</th><th>상태</th><th style={{ width: 160 }} /></tr>
             </thead>
             <tbody>
               {d.leaves.map((l: Any) => (
@@ -77,6 +77,7 @@ export default function Leaves({ act, refresh, say, go }: TabProps) {
                   <td>{l.name}</td>
                   <td>{l.factory} · {CREW_LABEL[l.crew as 'A'] ?? l.crew}</td>
                   <td>{l.shift === 'day' ? '주간' : l.shift === 'night' ? '야간' : '원래 휴무'}</td>
+                  <td>{l.kind && l.kind !== '휴무' ? <span className={`badge ${l.kind === '병원' || l.kind === '경조사' ? 'badge-warn' : ''}`}>{l.kind}</span> : <span className="muted">-</span>}</td>
                   <td>
                     <span className={`badge ${l.status === 'approved' ? 'badge-ok' : l.status === 'rejected' ? 'badge-danger' : 'badge-wait'}`}>
                       {l.status === 'approved' ? '승인' : l.status === 'rejected' ? '반려' : '승인 대기'}

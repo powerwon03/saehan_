@@ -22,6 +22,7 @@ export default function Worker() {
   const [err, setErr] = useState('');
   const [view, setView] = useState<View>({ k: 'home' });
   const [pick, setPick] = useState<string | null>(null);
+  const [why, setWhy] = useState('');
   const [demo, setDemo] = useState(true);
   const [, setTick] = useState(0);
   const rev = useRef<number | null>(null);
@@ -54,7 +55,11 @@ export default function Worker() {
 
   const lang: Lang = v.me.lang;
   const t = (key: DictKey, vars?: Record<string, string | number>) => tr(lang, key, vars);
-  const factory = (id: string, name: string) => (id === 'f1' ? t('factory1') : id === 'f2' ? t('factory2') : name);
+  // 출근할 공장: 1공장(PET · PE) / 2공장
+  const factory = (id: string, name: string) => (id === 'f1' ? t('factory1') : id === 'f1pe' ? `${t('factory1')} PE` : id === 'f2' ? t('factory2') : name);
+  // 휴무 사유는 한국어 이름으로 저장하고, 화면에는 근무자의 언어로 보여 준다
+  const WHY: [string, DictKey][] = [['병원', 'whyHospital'], ['경조사', 'whyFamily'], ['개인 사정', 'whyPersonal'], ['기타', 'whyOther']];
+  const whyText = (kind: string) => { const k = WHY.find(([v]) => v === kind)?.[1]; return k ? t(k) : ''; };
   const fmt = (d: string) => `${md(d)} (${weekday(lang, dow(d))})`;
   const serverNow = () => Date.parse(v.now) + (Date.now() - fetchedAt.current);
 
@@ -82,7 +87,7 @@ export default function Worker() {
       </select>
     </div>
   );
-  const home = () => { setPick(null); setView({ k: 'home' }); };
+  const home = () => { setPick(null); setWhy(''); setView({ k: 'home' }); };
 
   if (view.k === 'done') {
     return (
@@ -120,9 +125,19 @@ export default function Worker() {
             );
           })}
         </div>
-        <button className="w-btn primary" disabled={!pick || busy}
-          onClick={() => send({ type: 'leave', date: pick }, () => { setPick(null); setView({ k: 'done', msg: 'leaveSent', sub: 'leaveSentSub' }); })}>
-          {pick ? `${fmt(pick)} ${t('leaveSend')}` : t('leavePick')}
+        {pick && (
+          <>
+            <div className="w-label">{t('leaveWhy')}</div>
+            <div className="w-why">
+              {WHY.map(([kind, key]) => (
+                <button key={kind} className={why === kind ? 'sel' : ''} onClick={() => setWhy(kind)}>{t(key)}</button>
+              ))}
+            </div>
+          </>
+        )}
+        <button className="w-btn primary" disabled={!pick || !why || busy}
+          onClick={() => send({ type: 'leave', date: pick, kind: why }, () => { setPick(null); setWhy(''); setView({ k: 'done', msg: 'leaveSent', sub: 'leaveSentSub' }); })}>
+          {pick ? (why ? `${fmt(pick)} ${t('leaveSend')}` : t('leaveWhy')) : t('leavePick')}
         </button>
         <button className="w-btn outline" onClick={home}>{t('home')}</button>
         {error}
@@ -208,6 +223,23 @@ export default function Worker() {
       {today.shift && !reported && (today.canReport
         ? <button className="w-btn danger big" disabled={busy} onClick={() => send({ type: 'report' }, () => setView({ k: 'done', msg: 'reported', sub: 'reportedSub', undo: true }))}>{t('cantGo')}</button>
         : <p className="w-note warn">{t('deadlinePassed')}</p>)}
+      <div className="w-label" style={{ marginTop: 6 }}>{t('week')}</div>
+      <div className="w-days w-week">
+        {v.week.map((x: Any) => {
+          const mark = x.status === 'work' ? t(x.shift) : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+          const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.date === today.date ? 'now' : ''].join(' ');
+          return (
+            <button key={x.date} className={cls} disabled={busy || !x.canAvail}
+              onClick={() => send({ type: 'avail', date: x.date, on: !x.avail })}>
+              <span className="dw">{weekday(lang, dow(x.date))}</span>
+              <span className="dn">{+x.date.slice(8)}</span>
+              <span className="ds">{x.avail ? t('availMark') : mark}</span>
+              <span className="df">{x.status === 'work' ? [factory(x.factoryId, x.factory), x.sub ? t('subWork') : ''].filter(Boolean).join('\n') : ''}</span>
+            </button>
+          );
+        })}
+      </div>
+      {v.week.some((x: Any) => x.canAvail) && <p className="w-note" style={{ marginTop: -6 }}>{t('availAsk')}</p>}
       <button className="w-btn primary" onClick={() => setView({ k: 'leave' })}>{t('leave')}</button>
       <button className="w-btn outline" onClick={() => setView({ k: 'history' })}>{t('history')}</button>
       {error}
@@ -216,7 +248,7 @@ export default function Worker() {
           <div className="w-label">{t('myLeaves')}</div>
           {v.leaves.map((l: Any) => (
             <div key={l.id} className="w-leave-row">
-              <span>{fmt(l.date)}</span>
+              <span>{fmt(l.date)}{whyText(l.kind) && <span className="muted"> · {whyText(l.kind)}</span>}</span>
               <span className={`badge ${l.status === 'approved' ? 'badge-ok' : l.status === 'rejected' ? 'badge-danger' : 'badge-wait'}`}>{STATUS[l.status]}</span>
               {l.status === 'pending' && <button className="btn btn-sm" disabled={busy} onClick={() => send({ type: 'leaveCancel', id: l.id })}>{t('cancelLeave')}</button>}
             </div>

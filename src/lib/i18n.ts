@@ -46,6 +46,18 @@ const ko = {
   histOff: '빠진 날 {n}일',
   histThisMonth: '이번 달',
   histNote: '조 근무표와 결근·휴무 기록으로 계산했습니다',
+  week: '앞으로 7일 근무표',
+  off: '휴무',
+  dayOff: '휴가',
+  absentMark: '결근',
+  subWork: '대체',
+  availAsk: '쉬는 날에 나올 수 있으면 그 날을 눌러 주세요. 사람이 모자랄 때 먼저 연락드립니다.',
+  availMark: '가능',
+  leaveWhy: '사유를 골라 주세요',
+  whyHospital: '병원',
+  whyFamily: '경조사',
+  whyPersonal: '개인 사정',
+  whyOther: '기타',
 };
 
 export type Dict = typeof ko;
@@ -95,6 +107,18 @@ const en: Dict = {
   histOff: '{n} days off',
   histThisMonth: 'This month',
   histNote: 'Based on your crew schedule and absence records',
+  week: 'Next 7 days',
+  off: 'Off',
+  dayOff: 'Leave',
+  absentMark: 'Absent',
+  subWork: 'Cover',
+  availAsk: 'Tap a day off if you can come in. We will call you first when we are short.',
+  availMark: 'Can work',
+  leaveWhy: 'Choose a reason',
+  whyHospital: 'Hospital',
+  whyFamily: 'Family event',
+  whyPersonal: 'Personal',
+  whyOther: 'Other',
 };
 
 const mn: Dict = {
@@ -141,6 +165,18 @@ const mn: Dict = {
   histOff: '{n} өдөр амарсан',
   histThisMonth: 'Энэ сар',
   histNote: 'Ээлжийн хуваарь болон чөлөөний бүртгэлээр тооцсон',
+  week: 'Ирэх 7 хоногийн хуваарь',
+  off: 'Амралт',
+  dayOff: 'Чөлөө',
+  absentMark: 'Тасалсан',
+  subWork: 'Орлох',
+  availAsk: 'Амралтын өдөр ажиллах боломжтой бол тэр өдрийг дарна уу. Хүн дутвал эхэлж холбогдоно.',
+  availMark: 'Болно',
+  leaveWhy: 'Шалтгаанаа сонгоно уу',
+  whyHospital: 'Эмнэлэг',
+  whyFamily: 'Гэр бүлийн үйл',
+  whyPersonal: 'Хувийн',
+  whyOther: 'Бусад',
 };
 
 const vi: Dict = {
@@ -187,6 +223,18 @@ const vi: Dict = {
   histOff: 'Nghỉ {n} ngày',
   histThisMonth: 'Tháng này',
   histNote: 'Tính theo lịch ca và ghi nhận nghỉ',
+  week: 'Lịch 7 ngày tới',
+  off: 'Nghỉ',
+  dayOff: 'Nghỉ phép',
+  absentMark: 'Vắng',
+  subWork: 'Làm thay',
+  availAsk: 'Nếu ngày nghỉ bạn có thể đi làm, hãy bấm vào ngày đó. Khi thiếu người chúng tôi sẽ gọi bạn trước.',
+  availMark: 'Đi được',
+  leaveWhy: 'Chọn lý do',
+  whyHospital: 'Bệnh viện',
+  whyFamily: 'Hiếu hỉ',
+  whyPersonal: 'Việc riêng',
+  whyOther: 'Khác',
 };
 
 // 네팔어 — 초안. 원어민 검수가 필요하다.
@@ -234,6 +282,18 @@ const ne: Dict = {
   histOff: 'नआएको {n} दिन',
   histThisMonth: 'यो महिना',
   histNote: 'सिफ्ट तालिका र अनुपस्थिति/बिदा विवरणका आधारमा गणना गरिएको',
+  week: 'आगामी ७ दिनको तालिका',
+  off: 'बिदा',
+  dayOff: 'छुट्टी',
+  absentMark: 'अनुपस्थित',
+  subWork: 'सट्टा',
+  availAsk: 'बिदाको दिन काममा आउन सक्नुहुन्छ भने त्यो दिन थिच्नुहोस्। मान्छे कम हुँदा पहिले तपाईंलाई सम्पर्क गर्छौं।',
+  availMark: 'सक्छु',
+  leaveWhy: 'कारण छान्नुहोस्',
+  whyHospital: 'अस्पताल',
+  whyFamily: 'पारिवारिक कार्यक्रम',
+  whyPersonal: 'व्यक्तिगत',
+  whyOther: 'अन्य',
 };
 
 export const DICT: Record<Lang, Dict> = { ko, en, mn, vi, ne };

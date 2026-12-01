@@ -12,6 +12,8 @@ import type { State } from '@/lib/types';
 const D = '2025-04-28';
 const NOW = seoulMs(D, '06:00');
 const MIN = 60000;
+// 야간 교대(20:00) 2시간 전 — 당일 요청은 20분 안에 답해야 한다
+const EVE = seoulMs(D, '18:00');
 
 /** 야간(대기 인원 없음)을 배치·확정하고 라인 근무자 한 명을 고른다 */
 function setup() {
@@ -50,11 +52,11 @@ describe('결근 처리 흐름', () => {
     expect(ab.status).toBe('not-needed');
   });
 
-  it('배치 전 결근은 자동 배치 때 반영된다', () => {
+  it('라인을 정하기 전의 결근: 부서에 여유가 있으면 기록만 남고, 자동 배치에서 빠진다', () => {
     const s = seedDemo();
     const p = s.people.find((x) => x.factoryId === 'f1' && x.crew === 'B' && x.role === '검사원')!;
     const ab = reportAbsence(s, { personId: p.id, date: D, shift: 'night', kind: 'absent', reportedBy: 'self' }, NOW)!;
-    expect(ab.status).toBe('pre-board');
+    expect(ab.status).toBe('not-needed'); // 야간 B조 품질검사는 4명 여유
     const r = autoAssign(s, 'f1', D, 'night', NOW);
     expect(s.assignments.some((a) => a.personId === p.id)).toBe(false);
     expect(r.vacancies).toBe(0); // 야간은 대기 인원이 있어 빈자리가 생기지 않는다
@@ -63,14 +65,14 @@ describe('결근 처리 흐름', () => {
 
   it('요청 → 먼저 수락한 1명만 확정, 나머지는 취소되고 「다른 분이 가기로 했습니다」', () => {
     const { s, victim } = setup();
-    const ab = reportAbsence(s, { personId: victim.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'self' }, NOW)!;
+    const ab = reportAbsence(s, { personId: victim.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'self' }, EVE)!;
     const [a, b, c] = offTop(s, 'f1-L2');
-    expect(sendRequests(s, ab.id, [a, b, c], NOW + MIN)).toBe(3);
+    expect(sendRequests(s, ab.id, [a, b, c], EVE + MIN)).toBe(3);
     expect(ab.status).toBe('in-progress');
     const req = (pid: string) => s.requests.find((r) => r.personId === pid)!;
     expect(Date.parse(req(a).expiresAt) - Date.parse(req(a).sentAt)).toBe(20 * MIN);
 
-    expect(respondRequest(s, req(b).id, b, true, NOW + 3 * MIN)).toBe('accepted');
+    expect(respondRequest(s, req(b).id, b, true, EVE + 3 * MIN)).toBe('accepted');
     expect(ab.status).toBe('resolved');
     expect(ab.resolvedPersonId).toBe(b);
     const placed = s.assignments.find((x) => x.personId === b)!;
@@ -81,7 +83,7 @@ describe('결근 처리 흐름', () => {
     expect(s.messages.some((m) => m.body.includes('투입 완료 · 3분 만에 해결'))).toBe(true);
 
     // 늦게 수락한 사람에게도 같은 문구
-    expect(respondRequest(s, req(a).id, a, true, NOW + 4 * MIN)).toBe('taken');
+    expect(respondRequest(s, req(a).id, a, true, EVE + 4 * MIN)).toBe('taken');
     expect(s.assignments.filter((x) => x.postId === 'f1-L2')).toHaveLength(2);
   });
 
@@ -108,14 +110,14 @@ describe('결근 처리 흐름', () => {
 
   it('20분 무응답이면 만료되고 추천 목록으로 돌아간다', () => {
     const { s, victim } = setup();
-    const ab = reportAbsence(s, { personId: victim.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'self' }, NOW)!;
+    const ab = reportAbsence(s, { personId: victim.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'self' }, EVE)!;
     const [a] = offTop(s, 'f1-L2', 1);
-    sendRequests(s, ab.id, [a], NOW);
-    expect(expireRequests(s, NOW + 19 * MIN)).toBe(false);
-    expect(expireRequests(s, NOW + 20 * MIN)).toBe(true);
+    sendRequests(s, ab.id, [a], EVE);
+    expect(expireRequests(s, EVE + 19 * MIN)).toBe(false);
+    expect(expireRequests(s, EVE + 20 * MIN)).toBe(true);
     expect(s.requests[0].status).toBe('expired');
     expect(ab.status).toBe('decided');
-    expect(respondRequest(s, s.requests[0].id, a, true, NOW + 21 * MIN)).toBe('expired');
+    expect(respondRequest(s, s.requests[0].id, a, true, EVE + 21 * MIN)).toBe('expired');
   });
 
   it('신고 취소: 해결 전이면 요청을 지우고 원래 배치를 되돌린다', () => {
@@ -173,7 +175,7 @@ describe('휴무', () => {
     decideLeave(s, l.id, true, NOW);
     expect(l.status).toBe('approved');
     const ab = s.absences.find((a) => a.personId === p.id && a.date === day)!;
-    expect(ab).toMatchObject({ kind: 'leave', status: 'pre-board', shift: 'day' });
+    expect(ab).toMatchObject({ kind: 'leave', status: 'not-needed', shift: 'day' }); // 주간은 1명 여유라 대체가 필요 없다
     autoAssign(s, 'f1', day, 'day', NOW);
     expect(s.assignments.some((a) => a.personId === p.id)).toBe(false);
   });

@@ -1,7 +1,7 @@
 // 체험(데모) 회사 전용: 그날의 체험 배역 고르기와 데모 시계.
 // 실제 회사에서는 쓰지 않는다.
 import type { Shift, State } from './types';
-import { boardId, effectivePlan, ix, planAssign, recommend, touch } from './engine';
+import { boardId, effectivePlan, groupMembers, groupNeed, grpId, isGrp, ix, planAssign, recommend, touch } from './engine';
 import { planWeekOf, planWeekShifts, seoul, seoulMs } from './dates';
 
 export interface DemoCast {
@@ -12,6 +12,8 @@ export interface DemoCast {
   worker1: string | null;
   /** 오늘 휴무(요청을 받고 「갈 수 있어요」를 누를 사람) 최대 2명 */
   offWorkers: string[];
+  /** 부서 단위 흐름: 라인을 정하지 않아도 바로 「오늘 못 나와요」부터 해 볼 수 있다 */
+  dept?: boolean;
 }
 
 const LANG_ORDER: Record<string, number> = { ne: 0, vi: 1, mn: 2 };
@@ -22,7 +24,7 @@ export function pickDemoCast(s: State, now: number): DemoCast {
 
   // ① 오늘 결근이 이미 있으면 그 사람과 그 교대
   const abs = s.absences
-    .filter((a) => a.date === today && a.kind !== 'leave' && a.postId)
+    .filter((a) => a.date === today && a.kind !== 'leave' && a.kind !== 'rest' && a.kind !== 'short' && a.personId && a.postId)
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
   if (abs) {
     const off: string[] = [];
@@ -37,10 +39,42 @@ export function pickDemoCast(s: State, now: number): DemoCast {
       for (const c of more) if (off.length < 2) off.push(c.personId);
     }
     // 쉬는 조가 대신할 수 없는 교대의 결근은 예행연습 흔적으로 보고 무시
-    if (off.length) return { date: today, shift: abs.shift, factoryId: abs.factoryId, worker1: abs.personId, offWorkers: off.slice(0, 2) };
+    if (off.length) return { date: today, shift: abs.shift, factoryId: abs.factoryId, worker1: abs.personId, offWorkers: off.slice(0, 2), dept: isGrp(abs.postId) };
   }
 
-  // ② 쉬는 조가 주간을 대신할 수 있는 날은 주간, 아니면 야간
+  // ② 부서 단위: 한 사람이 빠지면 바로 인원이 모자라는 부서의 품질검사 근무자를 고른다.
+  //    관리자는 라인을 정하지 않고 부서까지만 보므로, 자동 배치 없이 「오늘 못 나와요」부터 해 볼 수 있다.
+  //    딱 맞는 부서(빠지면 1명 부족)를 먼저 찾고, 없으면 이미 모자란 부서를 쓴다.
+  for (const exact of [true, false]) {
+    let best: DemoCast | null = null;
+    for (const shift of ['day', 'night'] as Shift[]) {
+      for (const f of s.factories) {
+        if ((I.asgBoard.get(boardId(today, shift, f.id)) ?? []).some((a) => !isGrp(a.postId))) continue; // 라인 배치를 한 교대는 아래 ③에서
+        const m = groupMembers(s, f.id, today, shift, 'W');
+        const need = groupNeed(s, f.id, today, shift, 'W');
+        if (!m.standby.length || (exact ? m.count !== need : m.count > need)) continue;
+        const cands = m.standby.slice()
+          .sort((x, y) => Number(x.lang !== 'ko') - Number(y.lang !== 'ko') || (x.id < y.id ? -1 : 1)).slice(0, 4);
+        for (const p of cands) {
+          // 그 사람이 빠졌다고 치고 추천을 본다(저장하지 않는다)
+          const sim: State = { ...s, absences: s.absences.concat({
+            id: 'sim', date: today, shift, factoryId: f.id, personId: p.id, postId: null, kind: 'absent', reportedBy: 'self', reason: '',
+            status: 'not-needed', resolvedPersonId: null, round: 0, restore: null, createdAt: '', resolvedAt: null,
+          }) };
+          const off = recommend(sim, { factoryId: f.id, date: today, shift, postId: grpId(f.id, 'W') })
+            .filter((c) => c.type === 'off').slice(0, 3)
+            .sort((x, y) => (LANG_ORDER[x.lang] ?? 9) - (LANG_ORDER[y.lang] ?? 9) || x.rank - y.rank)
+            .slice(0, 2).map((c) => c.personId);
+          const cast: DemoCast = { date: today, shift, factoryId: f.id, worker1: p.id, offWorkers: off, dept: true };
+          if (off.length >= 2 && off.some((id) => I.person.get(id)?.lang === 'ne')) return cast;
+          if (off.length >= 2 && !best) best = cast;
+        }
+      }
+    }
+    if (best) return best;
+  }
+
+  // ③ 라인 단위(인원이 넉넉해 부서로는 모자라지 않는 날): 쉬는 조가 주간을 대신할 수 있는 날은 주간, 아니면 야간
   let fallback: DemoCast | null = null;
   for (const shift of ['day', 'night'] as Shift[]) {
     for (const f of s.factories) {

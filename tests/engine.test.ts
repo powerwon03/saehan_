@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { crewShift, crewsOn } from '@/lib/calendar';
 import { addDays, dow, seoulMs, weekStart } from '@/lib/dates';
 import {
-  boardId, cannotWorkExtra, ix, needs, planAssign, recommend, skillOf, standbyPeople, weekHours,
+  boardId, cannotWorkExtra, ix, needs, overHours, planAssign, recommend, skillOf, standbyPeople, weekHours,
 } from '@/lib/engine';
 import { autoAssign, placeManual, setPlan, FlowError } from '@/lib/flows';
 import { seedDemo } from '@/lib/seed';
@@ -112,14 +112,19 @@ describe('근무할 수 있는지 판단', () => {
     expect(cannotWorkExtra(s, a, D, 'night')).toBe('same-day');
   });
 
-  it('주 근로시간 = 그 주 교대 수 × 8시간, 52시간을 넘기면 금지', () => {
+  it('주 근로시간 = 그 주 교대 수 × 8시간. 넘어도 기본은 막지 않고, 설정을 켜면 후보에서 뺀다', () => {
     const h = weekHours(s, a, '2025-05-07');
     const start = weekStart('2025-05-07');
     let n = 0;
     for (let i = 0; i < 7; i++) if (crewShift(s.settings, s.factories[0], 'A', addDays(start, i))) n++;
     expect(h).toBe(n * 8);
     s.settings.maxWeekHours = h; // 한 번 더 나오면 넘는다
+    // 24시간 도는 공장이라 기본은 막지 않는다(추천 목록에 경고만 붙는다)
+    expect(cannotWorkExtra(s, a, '2025-05-07', 'night')).toBeNull();
+    expect(overHours(s, a, '2025-05-07')).toBe(true);
+    s.settings.blockOverHours = true;
     expect(cannotWorkExtra(s, a, '2025-05-07', 'night')).toBe('hours');
+    s.settings.blockOverHours = false;
     s.settings.maxWeekHours = 52;
   });
 });
