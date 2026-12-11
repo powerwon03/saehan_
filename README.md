@@ -114,6 +114,9 @@ npm run import:2025 -- "<1공장 근태 자료 폴더>" "<2공장 근태 자료 
 2. Vercel에서 그 저장소를 가져옵니다. Framework Preset은 **Next.js** 로 잡혀야 합니다.
 3. Environment Variables 에 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`(아무 긴 무작위 글자)을 넣습니다.
 4. 요청 20분 만료는 화면을 열 때마다 처리됩니다. 화면이 닫혀 있어도 처리하려면 `/api/cron` 을 예약 작업으로 부릅니다.
+5. `vercel.json` 의 `crons` 가 하루 한 번(한국 시간 새벽 3시 무렵) `/api/cron` 을 부릅니다. Supabase 무료 요금제는 일주일쯤 쓰지 않으면
+   프로젝트를 일시 중지하므로(2026-12 에 실제로 멈춤), 아무도 접속하지 않는 주에도 데이터베이스를 한 번씩 조회해 두기 위한 것입니다.
+   그래도 멈췄다면 Supabase 대시보드에서 프로젝트를 열고 「Resume project」를 누르면 데이터는 그대로 돌아옵니다.
 
 ## 명령
 
