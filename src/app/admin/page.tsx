@@ -1,13 +1,13 @@
 'use client';
-// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 라인 배치 · 생산계획 · 휴무 승인 · 근로자 관리 · 아웃소싱
+// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 라인 배치 · 휴무 승인 · 근로자 관리 · 아웃소싱
 // 「배치」는 관리자(지원팀)가 부서까지만 정하는 화면이고, 「라인 배치」는 반장이 어느 라인에 설지 정하는 화면이다.
 // 가끔 쓰는 것(제품 · 라인, 관리자 비밀번호, 엑셀 가져오기)은 오른쪽 위 「관리」 버튼 안에 모았다.
 // 「설정」 메뉴는 뺐다. 근무시간·교대 주기·배치 점수 등을 고치는 화면은 SettingsTab.tsx 에 그대로 있다.
+// 「생산계획」 메뉴도 뺐다. 라인별 생산 제품은 「라인 배치」에서 교대마다 고른다. 주 단위로 적는 화면은 Plan.tsx 에 그대로 있다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post, type Any } from '../client';
 import Board from './Board';
 import Dept from './Dept';
-import Plan from './Plan';
 import Leaves from './Leaves';
 import People from './People';
 import Outsource from './Outsource';
@@ -25,7 +25,7 @@ export interface TabProps {
 }
 
 const TABS: [string, string][] = [
-  ['dept', '배치'], ['board', '라인 배치'], ['plan', '생산계획'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
+  ['dept', '배치'], ['board', '라인 배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
 ];
 const SAVE_LABEL: Record<string, string> = { loading: '불러오는 중', saved: '저장됨', saving: '저장 중', error: '저장 재시도 중' };
 
@@ -129,7 +129,6 @@ export default function Admin() {
       <main className="admin-main">
         {tab === 'dept' && <Dept {...props} onPending={setPending} />}
         {tab === 'board' && <Board {...props} onPending={setPending} />}
-        {tab === 'plan' && <Plan {...props} />}
         {tab === 'leaves' && <Leaves {...props} />}
         {tab === 'people' && <People {...props} />}
         {tab === 'outsource' && <Outsource {...props} />}

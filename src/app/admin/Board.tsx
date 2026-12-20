@@ -35,7 +35,7 @@ async function copyText(text: string) {
   }
 }
 
-export default function Board({ act, refresh, say, go, onPending }: TabProps & { onPending: (n: number) => void }) {
+export default function Board({ act, refresh, say, onPending }: TabProps & { onPending: (n: number) => void }) {
   const [q, setQ] = useState<{ factory?: string; date?: string; shift?: string } | null>(null);
   const [d, setD] = useState<Any>(null);
   const [pick, setPick] = useState<Any>(null);
@@ -134,9 +134,6 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
         <button className="btn btn-sm" onClick={() => sel({ date: addDays(d.date, 1) })}>다음 날</button>
         <span className="muted" style={{ fontSize: 13 }}>{d.times.start}~{d.times.end}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button className={`badge ${d.planFinal ? 'badge-ok' : 'badge-warn'} badge-btn`} title="주 단위 생산계획 보기" onClick={() => go('plan')}>
-            이번 주 생산계획 {d.planFinal ? '확정' : '임시'}
-          </button>
           <button className="btn btn-sm" disabled={!d.hasAssignments}
             onClick={async () => say((await copyText(boardText())) ? '배치표를 복사했습니다. 메신저나 문자에 붙여 넣으세요.' : '복사하지 못했습니다.')}>배치표 복사</button>
         </span>
@@ -170,7 +167,7 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
         <thead>
           <tr>
             <th style={{ width: 150 }}>라인</th>
-            <th style={{ width: 200 }}>생산계획 (제품)</th>
+            <th style={{ width: 200 }}>생산 제품</th>
             <th style={{ width: 96 }}>필요</th>
             <th>배치</th>
           </tr>
@@ -186,7 +183,7 @@ export default function Board({ act, refresh, say, go, onPending }: TabProps & {
                 </td>
                 <td className="c-plan">
                   {r.kind === 'line' ? (
-                    <select value={off ? 'off' : r.productId ?? ''} onChange={(e) => setPlan(r, e.target.value)} aria-label={`${r.code} 생산계획`}
+                    <select value={off ? 'off' : r.productId ?? ''} onChange={(e) => setPlan(r, e.target.value)} aria-label={`${r.code} 생산 제품`}
                       style={{ width: '100%', padding: 4, borderRadius: 6, border: '1px solid var(--border)', background: 'transparent' }}>
                       <option value="">제품 미정</option>
                       {d.products.map((p: Any) => <option key={p.id} value={p.id}>{p.name}</option>)}

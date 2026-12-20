@@ -1,6 +1,6 @@
 'use client';
 // 관리 → 제품 · 라인: 제품 마스터(코드로만 선택하게), 공장별 라인·고정 자리, 관리자 비밀번호 바꾸기.
-// 제품별 필요 인원은 배치 화면·생산계획에서 − / + 로 정한다. (아웃소싱 업체는 「아웃소싱」 메뉴에 있다)
+// 필요 인원은 배치 화면에서 − / + 로 정한다. (아웃소싱 업체는 「아웃소싱」 메뉴에 있다)
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
@@ -55,7 +55,7 @@ export default function Master({ act, refresh, say, me }: TabProps) {
               </tbody>
             </table>
           </div>
-          <p className="muted" style={{ fontSize: 13 }}>배치 화면·생산계획·엑셀 생산계획은 여기 있는 제품만 고를 수 있습니다. 제품별 필요 인원은 배치 화면이나 생산계획에서 − / + 로 정합니다.</p>
+          <p className="muted" style={{ fontSize: 13 }}>라인 배치 화면과 엑셀 생산계획은 여기 있는 제품만 고를 수 있습니다. 필요 인원은 배치 화면에서 − / + 로 정합니다.</p>
         </div>
 
         <div>
