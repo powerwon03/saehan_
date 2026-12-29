@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
-  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign,
+  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign, toLine, offLine,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -510,6 +510,13 @@ function runAdmin(s: State, now: number, a: A): unknown {
       return;
     case 'unassign':
       unassign(s, str(a.assignmentId));
+      return;
+    // 반장: 관리자가 준 명단 안에서 라인에 넣고 뺀다
+    case 'toLine':
+      toLine(s, { factoryId: factoryOf(s, a.factoryId), date: dateOf(a.date), shift: shiftOf(a.shift), postId: str(a.postId), personId: str(a.personId, 80) }, now);
+      return;
+    case 'offLine':
+      offLine(s, str(a.assignmentId));
       return;
     case 'leaveDecide':
       decideLeave(s, str(a.id), bool(a.approve), now);

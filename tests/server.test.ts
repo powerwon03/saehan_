@@ -65,9 +65,13 @@ describe('로그인', () => {
   });
 
   it('반장은 「라인 배치」 화면과 그 동작만 할 수 있다', () => {
-    expect([...LEADER_VIEWS].sort()).toEqual(['alerts', 'board', 'slot']);
-    for (const type of ['autoAssign', 'confirm', 'setPlan', 'placeManual', 'replace', 'unassign', 'absence', 'request', 'placeOutsource']) {
+    expect([...LEADER_VIEWS].sort()).toEqual(['alerts', 'board']);
+    for (const type of ['confirm', 'setPlan', 'toLine', 'offLine', 'absence', 'cancelAbsence']) {
       expect(leaderCan({ type, date: '2026-01-05' })).toBe(true);
+    }
+    // 자동 배치 · 명단 밖의 사람 넣기 · 쉬는 사람에게 요청 · 아웃소싱은 관리자의 일이다
+    for (const type of ['autoAssign', 'placeManual', 'replace', 'unassign', 'request', 'placeAbsence', 'placeOutsource', 'fillOutsource', 'agencySave']) {
+      expect(leaderCan({ type, date: '2026-01-05' })).toBe(false);
     }
     for (const type of ['placeGroup', 'giveRest', 'leaveDecide', 'personSave', 'personDelete', 'importPeople', 'settingsSave', 'postSave',
       'productSave', 'agencyDelete', 'agencyToken', 'adminPassword', 'leaderPassword', 'unlock', 'demoReset', 'planWeek']) {
@@ -76,9 +80,6 @@ describe('로그인', () => {
     // 그 교대의 필요 인원은 바꿀 수 있지만, 라인 · 제품 기준 인원은 못 바꾼다
     expect(leaderCan({ type: 'needSet', date: '2026-01-05', shift: 'day', postId: 'f1-L1', need: 2 })).toBe(true);
     expect(leaderCan({ type: 'needSet', postId: 'f1-L1', need: 2 })).toBe(false);
-    // 업체는 새로 등록만 할 수 있다
-    expect(leaderCan({ type: 'agencySave', name: '새업체' })).toBe(true);
-    expect(leaderCan({ type: 'agencySave', id: 'ag1', name: '바꾼이름' })).toBe(false);
   });
 
   describe('근무자: 사번(직무코드) + 비밀번호', () => {

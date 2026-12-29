@@ -358,3 +358,13 @@ table.grid.dept th { font-size: 14px; }
 .dept-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .crew-sel { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
 table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; white-space: nowrap; }
+/* 반장 「라인 배치」: 관리자가 준 명단 */
+.roster{padding:12px 16px;margin-bottom:14px}
+.roster-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.roster-row{display:flex;gap:2px 4px;align-items:center;flex-wrap:wrap;padding:2px 0}
+.roster-label{min-width:128px;font-size:13px;font-weight:700;color:var(--text-2)}
+.roster-hint{font-size:13px;margin:6px 0 0}
+.pick-people{display:flex;flex-wrap:wrap;gap:2px;max-height:46vh;overflow:auto}
+.line-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;max-height:40vh;overflow:auto}
+.line-grid .btn{display:flex;justify-content:space-between;gap:8px}
+.line-count{font-weight:500;opacity:.8}

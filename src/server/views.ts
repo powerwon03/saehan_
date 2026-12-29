@@ -47,7 +47,7 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
   const rows = needs(s, factoryId, date, shift).map((r) => {
     const here = asg.filter((a) => a.postId === r.post.id).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
     return {
-      postId: r.post.id, code: r.post.code, name: r.post.name, kind: r.post.kind, role: r.post.role,
+      postId: r.post.id, code: r.post.code, name: r.post.name, kind: r.post.kind, role: r.post.role, group: groupOfPost(r.post),
       unmanned: r.post.unmanned, productId: r.productId, status: r.status, inherited: r.inherited, need: r.need,
       assigned: here.map((a) => {
         if (isOut(a.personId)) {
@@ -70,6 +70,20 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
   const standby = standbyPeople(s, factoryId, date, shift).map((p) => ({ personId: p.id, name: p.name, empNo: p.empNo, role: p.role, crew: p.crew }));
   const need = rows.reduce((n, r) => n + r.need, 0);
   const present = asg.length + standby.length;
+  // 관리자가 준 명단 가운데 아직 라인이 없는 사람:
+  // 그 교대 정규 근무자(자리 없음) + 관리자가 부서에 넣어 둔 대체 · 지원 · 아웃소싱 인원
+  const rosterOf = (group: Group, x: { personId: string; assignmentId: string | null; name: string; role: string; out: boolean; tag: string }) =>
+    ({ ...x, group, groupLabel: GROUP_LABEL[group], gender: GROUP_GENDER[group] });
+  const roster = [
+    ...standbyPeople(s, factoryId, date, shift).map((p) => rosterOf(groupOfPerson(p), { personId: p.id, assignmentId: null, name: p.name, role: p.role, out: false, tag: '' })),
+    ...asg.filter((a) => isGrp(a.postId)).map((a) => {
+      const p = I.person.get(a.personId);
+      const group = groupOfPost(I.post.get(a.postId)!);
+      const out = isOut(a.personId);
+      const tag = out ? 'out' : a.source === 'sub' ? 'sub' : p && (p.factoryId !== factoryId || groupOfPerson(p) !== group) ? 'support' : '';
+      return rosterOf(group, { personId: a.personId, assignmentId: a.id, name: name(a.personId), role: p?.role ?? '아웃소싱', out, tag });
+    }),
+  ].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || Number(a.out) - Number(b.out) || a.name.localeCompare(b.name, 'ko'));
 
   // 아웃소싱 요청: 업체별 · 직무별 인원수와 업체에 보낼 문자 내용
   const outsourcing = s.settings.agencies.map((ag) => {
@@ -119,8 +133,8 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
     status: I.board.get(bid)?.status ?? 'draft',
     hasAssignments: asg.length > 0,
     summary: { need, present, diff: present - need },
-    rows, standby, absences,
-    // 관리자가 부서까지만 배치해 아직 라인이 정해지지 않은 사람(자동 배치를 누르면 라인에 들어간다)
+    rows, standby, absences, roster,
+    // 관리자가 부서까지만 배치해 아직 라인이 정해지지 않은 사람(roster 에도 들어 있다)
     deptOnly: asg.filter((a) => isGrp(a.postId)).map((a) => ({
       id: a.id, personId: a.personId, name: name(a.personId), out: isOut(a.personId), source: a.source,
       role: I.person.get(a.personId)?.role ?? '아웃소싱', group: GROUP_LABEL[groupOfPost(I.post.get(a.postId)!)],

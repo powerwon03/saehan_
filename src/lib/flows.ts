@@ -5,7 +5,7 @@ import type {
 } from './types';
 import {
   boardId, cannotWorkExtra, dutyOn, effectivePlan, filledAt, groupMembers, groupNeed, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
-  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, touch, uid, type Group,
+  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
 import { KIND_LABEL, SHIFT_LABEL } from './labels';
@@ -179,6 +179,51 @@ export function replaceAssignment(s: State, assignmentId: string, newPersonId: s
 /** 자리에서 빼서 대기로 돌린다. */
 export function unassign(s: State, assignmentId: string) {
   delAsg(s, assignmentId);
+}
+
+// ───────────── 라인 배치(반장) ─────────────
+// 순서: 관리자가 먼저 부서별로 사람을 정하고, 반장은 그 명단 안에서만 라인을 정한다.
+// 사람이 모자라면 관리자가 「배치」에서 채운다(반장은 명단 밖의 사람을 넣지 못한다).
+
+/** 관리자가 준 명단의 사람을 라인(자리)에 세운다. 다른 라인에 있던 사람이면 옮긴다. */
+export function toLine(
+  s: State, o: { factoryId: string; date: string; shift: Shift; postId: string; personId: string }, now: number,
+) {
+  if (isGrp(o.postId)) throw new FlowError('라인을 골라 주세요.');
+  const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
+  const cur = ix(s).asgPD.get(`${o.personId}|${o.date}`)?.[0];
+  const here = !!cur && cur.shift === o.shift && cur.factoryId === o.factoryId;
+  const p = isOut(o.personId) ? null : person(s, o.personId);
+  // 명단 = 이 배치표에 이미 있는 사람(라인이든 부서든) + 그 교대 정규 근무자 가운데 자리 없는 사람
+  const waiting = !!p && !cur && standbyPeople(s, o.factoryId, o.date, o.shift).some((x) => x.id === p.id);
+  if (!here && !waiting) throw new FlowError('관리자가 준 명단에 없는 사람입니다. 사람이 더 필요하면 관리자에게 요청하세요.');
+  if (cur?.postId === o.postId) return cur;
+  getBoard(s, o.date, o.shift, o.factoryId);
+  if (cur) delAsg(s, cur.id);
+  // 대체 · 지원 · 아웃소싱 표시는 라인에 들어가도 그대로 둔다
+  const a: Assignment = p
+    ? mkAssignment(s, row, p, o.date, o.shift, cur && cur.source !== 'auto' ? cur.source : 'manual', true, '반장 배치', now)
+    : { ...cur!, id: uid('as'), postId: o.postId, flags: [], counted: false, createdAt: iso(now) };
+  addAsg(s, a);
+  // 그 라인에서 빠진 사람의 자리가 다 찼으면 닫는다
+  const ab = openAt(s, o, o.postId);
+  if (ab && filledAt(s, o.factoryId, o.date, o.shift, o.postId) >= row.need) {
+    resolve(s, ab, { id: o.personId, name: p?.name ?? outInfo(s, o.personId).name }, now);
+  }
+  return a;
+}
+
+/** 라인에서 빼서 명단(라인 미정)으로 돌린다. 관리자가 넣어 준 대체 · 지원 · 아웃소싱 인원은 부서에 그대로 남는다. */
+export function offLine(s: State, assignmentId: string) {
+  const a = s.assignments.find((x) => x.id === assignmentId);
+  if (!a) throw new FlowError('없는 배치입니다.');
+  if (isGrp(a.postId)) return;
+  const p = ix(s).person.get(a.personId);
+  delAsg(s, a.id);
+  if (!p && !isOut(a.personId)) return;
+  if (p && (!p.active || standbyPeople(s, a.factoryId, a.date, a.shift).some((x) => x.id === p.id))) return; // 그 교대 정규 근무자는 명단에 그대로 있다
+  const group: Group = p ? groupOfPerson(p) : outInfo(s, a.personId).gender === 'F' ? 'W' : 'M';
+  addAsg(s, { ...a, id: uid('as'), postId: grpId(a.factoryId, group), flags: [], counted: false });
 }
 
 // ───────────── 5.6 결근 처리 ─────────────

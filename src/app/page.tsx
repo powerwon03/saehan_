@@ -241,7 +241,7 @@ export default function Home() {
                           ? `${acc.desc} · 오늘 ${shiftLabel}`
                           : person ? `${person.factory}${crewText(person)} · ${LANG_LABEL[person.lang] ?? ''} 화면` : ''}
                       </em>
-                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '반장이 「라인 배치」에서 자동 배치 → 확정한 뒤 결근 신고' : acc.desc}</em>}
+                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '반장이 「라인 배치」에서 라인에 넣고 확정한 뒤 결근 신고' : acc.desc}</em>}
                     </span>
                     <span className="saved-cred">{acc.id}<br />••••</span>
                   </button>
@@ -256,7 +256,7 @@ export default function Home() {
               <li><b>오늘 근무</b> 「오늘 못 나와요」</li>
               <li><b>관리자</b> 부족한 부서의 「사람 찾기」에서 휴무 근무자에게 요청</li>
               <li><b>오늘 휴무</b> 「갈 수 있어요」 → 배치표 복구</li>
-              <li><b>반장</b> 「라인 배치」에서 자동 배치 → 확정</li>
+              <li><b>반장</b> 「라인 배치」에서 명단의 사람을 라인에 넣기 → 확정</li>
             </ol>
             <button type="button" className="w-link saved-more" disabled={busy !== null} onClick={() => setPicking(true)}>
               다른 근무자로 들어가기 (명단에서 이름 찾기) →

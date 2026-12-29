@@ -9,7 +9,7 @@ import { dow } from '@/lib/dates';
 
 const hhmm = (isoStr: string) => new Date(Date.parse(isoStr) + 9 * 3600000).toISOString().slice(11, 16);
 const REPORT_TEXT: Record<string, string> = {
-  decided: '대체 필요', failed: '대체 필요', 'in-progress': '요청 보냄 · 응답 대기', 'pre-board': '배치 전 · 자동 배치 때 반영',
+  decided: '대체 필요', failed: '대체 필요', 'in-progress': '요청 보냄 · 응답 대기', 'pre-board': '배치 전',
   'not-needed': '대체 불필요', resolved: '해결',
 };
 

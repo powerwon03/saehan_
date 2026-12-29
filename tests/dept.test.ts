@@ -542,6 +542,75 @@ describe('아웃소싱: 쉽게 요청하기', () => {
   });
 });
 
+describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', () => {
+  const board = (s: State) => boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' });
+  const line = (s: State, postId: string) => board(s).rows.find((r) => r.postId === postId)!;
+
+  it('명단에는 그 교대 정규 근무자와 관리자가 부서에 넣은 사람이 나오고, 라인에 넣으면 명단에서 빠진다', () => {
+    const s = seedDemo();
+    const before = board(s);
+    expect(before.hasAssignments).toBe(false);
+    expect(before.roster.length).toBe(before.summary.present);
+    const w = before.roster.find((p) => p.group === 'W')!;
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: w.personId });
+    expect(line(s, 'f1-L1').assigned.map((a) => a.personId)).toEqual([w.personId]);
+    expect(board(s).roster.some((p) => p.personId === w.personId)).toBe(false);
+    expect(board(s).roster.length).toBe(before.roster.length - 1);
+    // 다른 라인으로 옮긴다
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L2', personId: w.personId });
+    expect(line(s, 'f1-L1').assigned).toHaveLength(0);
+    expect(line(s, 'f1-L2').assigned.map((a) => a.personId)).toEqual([w.personId]);
+    // 빼면 명단으로 돌아온다
+    adminAction(s, NOW, { type: 'offLine', assignmentId: line(s, 'f1-L2').assigned[0].id });
+    expect(board(s).roster.some((p) => p.personId === w.personId)).toBe(true);
+    expect(s.assignments).toHaveLength(0);
+  });
+
+  it('명단에 없는 사람(쉬는 사람 · 다른 부서 사람)은 넣지 못한다', () => {
+    const s = seedDemo();
+    const off = offOf(s, 1)[0];
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: off })).toThrow('관리자가 준 명단에 없는 사람');
+    const other = s.people.find((p) => p.active && p.factoryId !== 'f1')!;
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: other.id })).toThrow('관리자가 준 명단에 없는 사람');
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: W, personId: board(s).roster[0].personId })).toThrow('라인을 골라');
+    // 관리자가 쉬는 사람을 부서에 넣으면(대체 근무) 명단에 나오고, 반장이 라인에 넣을 수 있다
+    placeGroup(s, { ...slot, group: 'W', personId: off }, NOW);
+    expect(board(s).roster.find((p) => p.personId === off)).toMatchObject({ tag: 'sub', group: 'W' });
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: off });
+    expect(s.assignments.find((a) => a.personId === off)).toMatchObject({ postId: 'f1-L1', source: 'sub' });
+    // 라인에서 빼도 관리자가 넣어 준 사람은 부서에 그대로 남는다
+    adminAction(s, NOW, { type: 'offLine', assignmentId: s.assignments.find((a) => a.personId === off)!.id });
+    expect(s.assignments.find((a) => a.personId === off)).toMatchObject({ postId: W, source: 'sub' });
+    expect(board(s).roster.find((p) => p.personId === off)).toMatchObject({ tag: 'sub' });
+  });
+
+  it('관리자가 요청한 아웃소싱 인원도 라인에 세우고 뺄 수 있다(요청은 지워지지 않는다)', () => {
+    const s = seedDemo();
+    outsourceGroup(s, { ...slot, group: 'W', agencyId: s.settings.agencies[0].id, count: 2 }, NOW);
+    const outs = board(s).roster.filter((p) => p.out);
+    expect(outs).toHaveLength(2);
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: outs[0].personId });
+    expect(line(s, 'f1-L1').assigned[0]).toMatchObject({ out: true, personId: outs[0].personId });
+    expect(board(s).roster.filter((p) => p.out)).toHaveLength(1);
+    adminAction(s, NOW, { type: 'offLine', assignmentId: line(s, 'f1-L1').assigned[0].id });
+    expect(board(s).roster.filter((p) => p.out)).toHaveLength(2);
+    expect(groupMembers(s, 'f1', D, 'day', 'W').assigned.filter((a) => a.source === 'out')).toHaveLength(2);
+  });
+
+  it('라인에서 빠진 사람의 자리는 반장이 명단에서 채우면 닫힌다', () => {
+    const s = seedDemo();
+    const need = line(s, 'f1-L1').need;
+    const ws = board(s).roster.filter((p) => p.group === 'W');
+    for (const p of ws.slice(0, need)) adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: p.personId });
+    adminAction(s, NOW, { type: 'absence', personId: ws[0].personId, date: D, shift: 'day', kind: 'absent' });
+    const ab = s.absences.find((a) => a.personId === ws[0].personId)!;
+    expect(ab).toMatchObject({ status: 'decided', postId: 'f1-L1' });
+    expect(board(s).roster.some((p) => p.personId === ws[0].personId)).toBe(false); // 빠진 사람은 명단에도 없다
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: ws[need].personId });
+    expect(ab).toMatchObject({ status: 'resolved', resolvedPersonId: ws[need].personId });
+  });
+});
+
 describe('확정 뒤에도', () => {
   it('부서 배치만으로 확정하고 근무자에게 알릴 수 있다', () => {
     const s = seedDemo();
