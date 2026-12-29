@@ -2,7 +2,7 @@
 import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from '@/lib/types';
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
-  autoAssign, cancelAbsence, cancelLeave, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, placeForAbsence,
+  autoAssign, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
   placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
@@ -411,6 +411,17 @@ function runAdmin(s: State, now: number, a: A): unknown {
       return;
     case 'outsourceGroup':
       return { placed: outsourceGroup(s, { ...slot(), group: groupOf(a.group), agencyId: str(a.agencyId), count: int(a.count, 1, 20, 1) }, now) };
+    // 앞으로 8일 동안 모자라는 인원을 부서마다 권하는 업체에 한 번에 요청한다
+    case 'outsourceAll': {
+      const placed = outsourceShortAll(s, seoul(now).date, 8, now);
+      if (!placed.length) throw new FlowError('요청할 부족 인원이 없습니다.');
+      return { placed, total: placed.reduce((n, x) => n + x.count, 0) };
+    }
+    case 'outsourceCancel': {
+      const n = cancelOutsource(s, { ...slot(), group: groupOf(a.group), agencyId: str(a.agencyId) });
+      if (!n) throw new FlowError('취소할 요청이 없습니다.');
+      return { cancelled: n };
+    }
     case 'requestGroup': {
       const ids = (Array.isArray(a.personIds) ? a.personIds : []).map((x) => str(x)).filter(Boolean).slice(0, 20);
       const r = requestGroup(s, { ...slot(), group: groupOf(a.group) }, ids, now);

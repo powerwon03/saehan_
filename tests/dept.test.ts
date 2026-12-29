@@ -3,13 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, outsourceGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
-import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, workerView } from '@/server/views';
+import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, outsourceView, workerView } from '@/server/views';
+import { leaderCan } from '@/server/roles';
+import { md } from '@/lib/labels';
 
 // 2025-04-28(월): 1공장 A조 주간 · B조 야간 · C조 휴무
 const D = '2025-04-28';
@@ -444,6 +446,72 @@ describe('아웃소싱: 주간 필요 인력과 업체 확인', () => {
     s.settings.agencyConfirm = { [`${ag.id}|${day}|${sh}|f1`]: '2025-04-28T01:00:00.000Z' };
     expect(row().out[0].confirmedAt).toBe('2025-04-28T01:00:00.000Z');
     expect(agencyView(s, NOW, token)!.rows[0].confirmedAt).toBe('2025-04-28T01:00:00.000Z');
+  });
+});
+
+describe('아웃소싱: 쉽게 요청하기', () => {
+  it('부서 · 구분마다 근무자가 가장 많이 속한 업체를 권하고, 전에 요청했다면 그 업체를 권한다', () => {
+    const s = seedDemo();
+    const [a1, a2] = s.settings.agencies;
+    expect(recommendAgency(s, 'f1', 'W')).toBe(a1.id); // 소속이 같은 업체가 없으면 맨 앞 업체
+    const w = s.people.filter((p) => p.active && p.factoryId === 'f1' && groupOfPerson(p) === 'W');
+    w.forEach((p, i) => { p.affiliation = i % 3 ? a2.name : a1.name; });
+    expect(recommendAgency(s, 'f1', 'W')).toBe(a2.id);
+    expect(recommendAgency(s, 'f1', 'M')).toBe(a2.id); // 그 구분에 없으면 그 부서에서 가장 많은 업체
+    outsourceGroup(s, { ...slot, group: 'W', agencyId: a1.id, count: 1 }, NOW);
+    expect(recommendAgency(s, 'f1', 'W')).toBe(a1.id); // 가장 최근에 요청한 업체
+    expect(recommendAgency(s, 'f1', 'M')).toBe(a2.id); // 남 · 여는 따로 본다
+    s.settings.agencies = [];
+    expect(recommendAgency(s, 'f1', 'W')).toBeNull();
+  });
+
+  it('모자라는 인원을 한 번에 요청하고, 업체별 문자를 만들고, 요청을 취소할 수 있다', () => {
+    const s = seedDemo();
+    const ag = s.settings.agencies[0];
+    const day = addDays(D, 2);
+    const sh = (['day', 'night'] as const).find((x) => groupMembers(s, 'f1', day, x, 'W').count > 0)!;
+    const key = { factoryId: 'f1', date: day, shift: sh };
+    // 모자라는 곳이 없게 맞춰 둔 뒤 한 곳만 3명 모자라게 한다
+    for (const f of forecast(s, D, 8, NOW)) adminAction(s, NOW, { type: 'groupNeed', factoryId: f.factoryId, date: f.date, shift: f.shift, group: f.group, need: f.have });
+    expect(() => adminAction(s, NOW, { type: 'outsourceAll' })).toThrow('요청할 부족 인원이 없습니다');
+    adminAction(s, NOW, { type: 'groupNeed', ...key, group: 'W', need: groupMembers(s, 'f1', day, sh, 'W').count + 3 });
+    const row = () => forecast(s, D, 8, NOW).find((f) => f.date === day && f.shift === sh && f.factoryId === 'f1' && f.group === 'W')!;
+    expect(row()).toMatchObject({ short: 3, agencyId: ag.id, agencyName: ag.name, started: false });
+
+    expect(adminAction(s, NOW, { type: 'outsourceAll' })).toEqual({ placed: [{ agencyId: ag.id, name: ag.name, count: 3 }], total: 3 });
+    expect(row()).toMatchObject({ short: 0, out: [{ agencyId: ag.id, count: 3, confirmedAt: null }] });
+    const v = outsourceView(s, NOW, {});
+    expect(v.messages).toHaveLength(1);
+    expect(v.messages[0]).toMatchObject({ agencyId: ag.id, total: 3, waiting: 3 });
+    expect(v.messages[0].text.split('\n')).toEqual([
+      '[새한 프라텍] 인원 요청드립니다.',
+      expect.stringMatching(new RegExp(`^${md(day)}\\(.\\) ${sh === 'day' ? '주간 08:00~20:00' : '야간 20:00~08:00'} · 1공장 · 여 3명$`)),
+      '합계 3명',
+    ]);
+
+    // 업체가 확인한 뒤 인원이 바뀌면 다시 「확인 전」이 된다
+    s.settings.agencyConfirm = { [`${ag.id}|${day}|${sh}|f1`]: '2025-04-28T01:00:00.000Z' };
+    expect(outsourceView(s, NOW, {}).messages[0].waiting).toBe(0);
+    adminAction(s, NOW, { type: 'outsourceGroup', ...key, group: 'W', agencyId: ag.id, count: 1 });
+    expect(row().out[0]).toMatchObject({ count: 4, confirmedAt: null });
+
+    expect(adminAction(s, NOW, { type: 'outsourceCancel', ...key, group: 'W', agencyId: ag.id })).toEqual({ cancelled: 4 });
+    expect(row()).toMatchObject({ short: 3, out: [] });
+    expect(outsourceView(s, NOW, {}).messages).toEqual([]);
+    expect(() => adminAction(s, NOW, { type: 'outsourceCancel', ...key, group: 'W', agencyId: ag.id })).toThrow('취소할 요청이 없습니다');
+  });
+
+  it('이미 시작한 교대는 한 번에 요청에서 빼고, 반장 계정은 한 번에 요청 · 취소를 못 한다', () => {
+    const s = seedDemo();
+    for (const f of forecast(s, D, 8, NOW)) adminAction(s, NOW, { type: 'groupNeed', factoryId: f.factoryId, date: f.date, shift: f.shift, group: f.group, need: f.have });
+    const late = seoulMs(D, '09:00'); // 오늘 주간은 08:00 에 시작했다
+    const sh = groupMembers(s, 'f1', D, 'day', 'W').count > 0 ? 'day' : 'night';
+    adminAction(s, late, { type: 'groupNeed', factoryId: 'f1', date: D, shift: 'day', group: 'W', need: groupMembers(s, 'f1', D, 'day', 'W').count + 2 });
+    expect(forecast(s, D, 8, late).find((f) => f.date === D && f.shift === 'day' && f.group === 'W')).toMatchObject({ short: 2, started: true });
+    expect(() => adminAction(s, late, { type: 'outsourceAll' })).toThrow('요청할 부족 인원이 없습니다');
+    void sh;
+    expect(leaderCan({ type: 'outsourceAll' })).toBe(false);
+    expect(leaderCan({ type: 'outsourceCancel' })).toBe(false);
   });
 });
 

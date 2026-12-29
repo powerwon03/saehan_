@@ -4,8 +4,8 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, dutyOn, effectivePlan, filledAt, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
-  outGender, outId, outInfo, planAssign, scheduledShift, touch, uid, type Group,
+  boardId, cannotWorkExtra, dutyOn, effectivePlan, filledAt, groupMembers, groupNeed, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, touch, uid, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
 import { KIND_LABEL, SHIFT_LABEL } from './labels';
@@ -343,7 +343,51 @@ export function outsourceGroup(
     const ab = openAt(s, o, postId);
     if (ab) filled(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
   }
+  unconfirm(s, ag.id, o);
   return n;
+}
+
+/** 요청 인원이 바뀌면 업체가 눌러 둔 「확인」을 지운다(바뀐 인원을 다시 확인하게) */
+function unconfirm(s: State, agencyId: string, o: { factoryId: string; date: string; shift: Shift }) {
+  const key = `${agencyId}|${o.date}|${o.shift}|${o.factoryId}`;
+  if (!s.settings.agencyConfirm?.[key]) return;
+  const next = { ...s.settings.agencyConfirm };
+  delete next[key];
+  s.settings.agencyConfirm = next;
+}
+
+/** 그 부서 · 구분에 한 업체로 요청해 둔 인원을 모두 취소한다. 취소한 인원수를 돌려준다. */
+export function cancelOutsource(s: State, o: { factoryId: string; date: string; shift: Shift; group: Group; agencyId: string }) {
+  const mine = groupMembers(s, o.factoryId, o.date, o.shift, o.group).assigned
+    .filter((a) => isOut(a.personId) && outInfo(s, a.personId).agencyId === o.agencyId);
+  for (const a of mine) delAsg(s, a.id);
+  if (mine.length) unconfirm(s, o.agencyId, o);
+  return mine.length;
+}
+
+/**
+ * 앞으로 며칠 동안 모자라는 인원(남 BOX&운반 · 여 품질검사)을 부서마다 권하는 업체에 한 번에 요청한다.
+ * 이미 시작한 교대는 건너뛴다. 업체별로 요청한 인원수를 돌려준다.
+ */
+export function outsourceShortAll(s: State, today: string, days: number, now: number) {
+  if (!s.settings.agencies.length) throw new FlowError('먼저 업체를 등록하세요.');
+  const by = new Map<string, number>();
+  for (let i = 0; i < days; i++) {
+    const date = addDays(today, i);
+    for (const shift of ['day', 'night'] as Shift[]) {
+      if (now >= seoulMs(date, shift === 'day' ? s.settings.dayStart : s.settings.nightStart)) continue;
+      for (const f of s.factories) {
+        for (const group of ['M', 'W'] as Group[]) {
+          const lack = groupNeed(s, f.id, date, shift, group) - groupMembers(s, f.id, date, shift, group).count;
+          const agencyId = lack > 0 ? recommendAgency(s, f.id, group) : null;
+          if (!agencyId) continue;
+          const n = outsourceGroup(s, { factoryId: f.id, date, shift, group, agencyId, count: Math.min(20, lack) }, now);
+          by.set(agencyId, (by.get(agencyId) ?? 0) + n);
+        }
+      }
+    }
+  }
+  return [...by.entries()].map(([agencyId, count]) => ({ agencyId, name: s.settings.agencies.find((x) => x.id === agencyId)?.name ?? '', count }));
 }
 
 /**

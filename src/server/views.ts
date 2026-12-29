@@ -2,7 +2,7 @@
 import type { Person, Shift, State } from '@/lib/types';
 import {
   boardId, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
-  needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
+  needOverride, needs, grpId, outInfo, personName, recommend, recommendAgency, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
 import { addDays, addMonths, daysInMonth, dow, isDate, monthOf, planWeekOf, planWeekShifts, seoul, seoulMs } from '@/lib/dates';
@@ -294,8 +294,43 @@ export function outsourceView(s: State, now: number, q: { month?: string }) {
       const male = sum(ag.id, 'male'), female = sum(ag.id, 'female');
       return { ...ag, male, female, total: male + female };
     }),
-    forecast: forecast(s, today, 8),
+    forecast: forecast(s, today, 8, now),
+    messages: agencyMessages(s, today),
   };
+}
+
+/** 업체에 보낼 문자: 오늘부터 요청해 둔 인원을 업체별로 날짜 · 교대 · 부서 · 남/여 인원수로 적는다 */
+function agencyMessages(s: State, today: string) {
+  const I = ix(s);
+  type Row = { date: string; shift: Shift; factoryId: string; factory: string; male: number; female: number };
+  const by = new Map<string, Map<string, Row>>();
+  for (const a of s.assignments) {
+    if (a.date < today || !isOut(a.personId)) continue;
+    const info = outInfo(s, a.personId);
+    const rows = by.get(info.agencyId) ?? new Map<string, Row>();
+    const key = `${a.date}|${a.shift === 'day' ? 0 : 1}|${a.factoryId}`;
+    const row = rows.get(key) ?? { date: a.date, shift: a.shift, factoryId: a.factoryId, factory: I.factory.get(a.factoryId)?.name ?? '', male: 0, female: 0 };
+    if (info.gender === 'M') row.male++; else row.female++;
+    rows.set(key, row);
+    by.set(info.agencyId, rows);
+  }
+  return s.settings.agencies.flatMap((ag) => {
+    const rows = [...(by.get(ag.id)?.entries() ?? [])].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([, r]) => r);
+    if (!rows.length) return [];
+    const total = rows.reduce((n, r) => n + r.male + r.female, 0);
+    const waiting = rows.filter((r) => !s.settings.agencyConfirm?.[`${ag.id}|${r.date}|${r.shift}|${r.factoryId}`])
+      .reduce((n, r) => n + r.male + r.female, 0);
+    const text = [
+      `[${COMPANY_NAME}] 인원 요청드립니다.`,
+      ...rows.map((r) => {
+        const t = shiftTimes(s, r.shift);
+        const who = [r.male ? `남 ${r.male}명` : '', r.female ? `여 ${r.female}명` : ''].filter(Boolean).join(' · ');
+        return `${md(r.date)}(${WEEKDAY[dow(r.date)]}) ${SHIFT_LABEL[r.shift]} ${t.start}~${t.end} · ${r.factory} · ${who}`;
+      }),
+      `합계 ${total}명`,
+    ].join('\n');
+    return [{ agencyId: ag.id, name: ag.name, phone: ag.phone, total, waiting, text }];
+  });
 }
 
 /**
@@ -303,11 +338,13 @@ export function outsourceView(s: State, now: number, q: { month?: string }) {
  * 필요 인원에서 그 교대에 나오는 사람(정규 근무자 + 이미 넣은 대체 · 아웃소싱)을 뺀다.
  * 아웃소싱은 늦어도 일주일 전에 확정해야 하므로 미리 보고 요청한다.
  */
-export function forecast(s: State, today: string, days: number) {
+export function forecast(s: State, today: string, days: number, now?: number) {
   const I = ix(s);
   const out: {
     date: string; shift: Shift; weekday: string; factoryId: string; factory: string; group: Group; label: string;
     need: number; have: number; short: number; out: { agencyId: string; name: string; count: number; confirmedAt: string | null }[];
+    /** 먼저 권하는 업체(없으면 null) · 이미 시작한 교대인지 */
+    agencyId: string | null; agencyName: string; started: boolean;
   }[] = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(today, i);
@@ -319,7 +356,10 @@ export function forecast(s: State, today: string, days: number) {
           const byAgency = new Map<string, number>();
           for (const a of m.assigned) if (isOut(a.personId)) { const id = outInfo(s, a.personId).agencyId; byAgency.set(id, (byAgency.get(id) ?? 0) + 1); }
           if (need <= m.count && !byAgency.size) continue;
+          const agencyId = recommendAgency(s, f.id, group);
           out.push({
+            agencyId, agencyName: s.settings.agencies.find((x) => x.id === agencyId)?.name ?? '',
+            started: now !== undefined && now >= shiftStartMs(s, date, shift),
             date, shift, weekday: WEEKDAY[dow(date)], factoryId: f.id, factory: f.name, group,
             label: `${GROUP_LABEL[group]}(${GROUP_GENDER[group]})`, need, have: m.count, short: Math.max(0, need - m.count),
             out: [...byAgency.entries()].map(([agencyId, count]) => ({
@@ -408,7 +448,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
         return post ? groupOfPost(post) === group : p ? groupOfPerson(p) === group : false;
       });
       return {
-        group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
+        group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group], agencyId: recommendAgency(s, f.id, group),
         // base = 그 교대에 따로 정하지 않았을 때의 값(정원이 있으면 정원, 없으면 라인 합계)
         need, base: groupQuota(s, f.id, group) ?? rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
         quota: groupQuota(s, f.id, group) !== undefined,

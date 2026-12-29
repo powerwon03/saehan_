@@ -351,7 +351,7 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
             <button aria-label="요청 인원 늘리기" disabled={count >= 20} onClick={() => setCount(count + 1)}>+</button>
           </span>
           {d.agencies.map((ag: Any) => (
-            <button key={ag.id} className="btn btn-sm" onClick={async () => {
+            <button key={ag.id} className={`btn btn-sm${ag.id === g.agencyId ? ' btn-primary' : ''}`} onClick={async () => {
               if (await act({ type: 'outsourceGroup', ...slot, agencyId: ag.id, count }, `${ag.name}에 ${count}명을 요청하는 것으로 적었습니다. 아래 문자 내용을 업체에 보내세요.`)) onClose();
             }}>{ag.name}{g.gender ? `-${g.gender}` : ''}</button>
           ))}

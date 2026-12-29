@@ -248,7 +248,7 @@ const V_MN = ['바트에르덴', '간볼드', '뭉흐바트', '오윤치멕', '�
  * 실제 회사 데이터에서 체험용 데이터를 만든다. 공장·라인·제품·표준 인원·기준 계획과
  * 사람 수·조·역할·숙련도는 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
  * 체험 회사는 비밀번호 없이 들어가므로 실제 이름을 보여 주지 않기 위해서다.
- * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어)은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
+ * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어) · 아웃소싱 업체 이름은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
  */
 export function virtualize(real: State): State {
   const s = emptyState();
@@ -261,10 +261,11 @@ export function virtualize(real: State): State {
   s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {} };
   const realNames = !!real.settings.demoRealNames;
   delete s.settings.demoRealNames;
-  // 아웃소싱 업체도 가상 이름으로 바꾼다. 실제 회사에 없으면 눌러 볼 수 있게 두 곳을 넣는다.
+  // 아웃소싱 업체도 가상 이름으로 바꾼다(실제 이름을 쓰기로 했으면 이름은 그대로). 전화번호와 업체용 주소는 옮기지 않는다.
+  // 실제 회사에 없으면 눌러 볼 수 있게 두 곳을 넣는다.
   const realAgencies = real.settings.agencies ?? [];
   s.settings.agencies = (realAgencies.length ? realAgencies : DEMO_AGENCIES).map((a, i) => ({
-    id: a.id, name: DEMO_AGENCIES[i]?.name ?? `가상인력${i + 1}`, phone: '',
+    id: a.id, name: realNames && realAgencies.length ? a.name : DEMO_AGENCIES[i]?.name ?? `가상인력${i + 1}`, phone: '',
   }));
 
   const used = new Set<string>();

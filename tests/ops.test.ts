@@ -315,6 +315,16 @@ describe('시연 준비(체험 회사)', () => {
     }
     expect(on.settings.demoRealNames).toBeUndefined(); // 체험 회사 설정에는 남기지 않는다
   });
+
+  it('체험 회사의 아웃소싱 업체는 가상 이름으로 바꾸고, 실제 이름을 쓰기로 했을 때만 그대로 둔다(전화 · 업체용 주소는 옮기지 않는다)', () => {
+    const real = seedDemo();
+    real.settings.agencies = [{ id: 'ag1', name: '협력사하나', phone: '010-1111-2222', token: 'k'.repeat(20) }, { id: 'ag2', name: '협력사둘', phone: '' }];
+    expect(virtualize(real).settings.agencies.map((a) => a.name)).toEqual(['가람인력', '한빛인력']);
+    real.settings.demoRealNames = true;
+    expect(virtualize(real).settings.agencies).toEqual([{ id: 'ag1', name: '협력사하나', phone: '' }, { id: 'ag2', name: '협력사둘', phone: '' }]);
+    real.settings.agencies = [];
+    expect(virtualize(real).settings.agencies.map((a) => a.name)).toEqual(['가람인력', '한빛인력']); // 실제 회사에 없으면 체험용 두 곳
+  });
 });
 
 describe('배치 화면', () => {
