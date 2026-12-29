@@ -713,6 +713,27 @@ describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바�
   });
 });
 
+describe('필요 인원이 줄어 사람이 남을 때: 휴무 부여 말고 모자라는 곳으로 옮긴다', () => {
+  const cell = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
+
+  it('남는 부서의 사람을 모자라는 부서로 옮기면 여유와 부족이 한 명씩 줄고 「지원」으로 표시된다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    // 1공장 품질검사는 필요 인원을 줄여 남게, 2공장 품질검사는 늘려 모자라게 만든다
+    adminAction(s, NOW, { type: 'groupNeed', factoryId: 'f1', date: D, shift: 'day', group: 'W', need: cell(s, 0, 'W').count - 2 });
+    adminAction(s, NOW, { type: 'groupNeed', factoryId: 'f2', date: D, shift: 'day', group: 'W', need: cell(s, 1, 'W').count + 2 });
+    expect([cell(s, 0, 'W').diff, cell(s, 1, 'W').diff]).toEqual([2, -2]);
+    const p = cell(s, 0, 'W').people.find((x) => !x.tag && !x.out)!;
+    adminAction(s, NOW, { type: 'placeGroup', factoryId: 'f2', date: D, shift: 'day', group: 'W', personId: p.personId });
+    expect([cell(s, 0, 'W').diff, cell(s, 1, 'W').diff]).toEqual([1, -1]);
+    expect(cell(s, 1, 'W').people.find((x) => x.personId === p.personId)).toMatchObject({ tag: 'support' });
+    expect(s.absences.some((x) => x.personId === p.personId)).toBe(false); // 휴무가 아니라 그대로 근무한다
+    // 반장 명단에도 옮겨 간 부서 쪽에 나온다
+    expect(boardView(s, NOW, { factoryId: 'f2', date: D, shift: 'day' }).roster.find((x) => x.personId === p.personId)).toMatchObject({ tag: 'support', group: 'W' });
+    expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' }).roster.some((x) => x.personId === p.personId)).toBe(false);
+  });
+});
+
 describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', () => {
   const board = (s: State) => boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' });
   const line = (s: State, postId: string) => board(s).rows.find((r) => r.postId === postId)!;

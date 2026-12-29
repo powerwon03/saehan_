@@ -3,7 +3,7 @@
 // 관리자는 사람을 부서 · 구분(남 BOX&운반 / 여 품질검사)까지만 넣고, 어느 라인에 설지는 반장이 「라인 배치」에서 정한다.
 //  · 교대마다 「자동 배치」를 눌러야 사람이 부서별로 들어간다(누르기 전에는 비어 있고, 반장도 시작할 수 없다)
 //  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치) → 그래도 없으면 아웃소싱 업체에 인원수 요청
-//  · 인원이 남으면: 이번 달에 많이 일한 사람부터 휴무 부여
+//  · 인원이 남으면: 모자라는 다른 부서로 옮기거나, 이번 달에 많이 일한 사람부터 휴무 부여
 //  · 자동 배치 뒤 고치기: 이름을 누르면 바꿀 수 있는 다른 사람이 뜬다(고르면 그 사람으로 바뀐다). 옮기기 · 빼기 · 결근 등록도 같은 창에서
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
@@ -68,6 +68,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
   const { need, present, short, spare } = d.summary;
+  const shortAny = d.depts.some((x: Any) => x.groups.some((y: Any) => y.diff < 0));
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
   /** 배치표를 글로 만든다(실제 양식과 같은 순서: 부서 → 남 BOX&운반 / 여 품질검사) */
@@ -206,6 +207,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                   ) : g.diff > 0 ? (
                     <span className="dept-state">
                       <span className="badge badge-ok">{g.diff}명 여유</span>
+                      {shortAny && <button className="btn btn-sm btn-primary" onClick={() => setDlg({ kind: 'rest', dep, g })}>부족한 곳으로</button>}
                       <button className="btn btn-sm" onClick={() => setDlg({ kind: 'rest', dep, g })}>휴무 부여</button>
                     </span>
                   ) : <span className="badge">맞음</span>}
@@ -430,37 +432,67 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
   );
 }
 
-/** 인원이 남을 때: 이번 달에 많이 일한 사람부터 쉬게 한다(비수기) */
+/** 인원이 남을 때: 모자라는 다른 부서 · 구분으로 옮기거나, 이번 달에 많이 일한 사람부터 쉬게 한다(비수기) */
 function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps['act']; onClose: () => void }) {
   const { dep, g } = dlg;
-  const [left, setLeft] = useState<number>(g.diff);
+  // 창을 연 뒤에 바뀐 인원(옮김 · 휴무)을 바로 반영한다
+  const now = d.depts.find((x: Any) => x.factoryId === dep.factoryId)?.groups.find((y: Any) => y.group === g.group) ?? g;
+  const left: number = now.diff;
   const list = g.people.filter((p: Any) => !p.out && !p.tag).sort((a: Any, b: Any) => b.monthDays - a.monthDays || a.name.localeCompare(b.name, 'ko'));
-  const [done, setDone] = useState<string[]>([]);
+  const [done, setDone] = useState<Record<string, string>>({});
+  // 모자라는 곳(많이 모자라는 곳부터). BOX&운반은 남녀 모두, 품질검사는 여자만
+  const targets = d.depts.flatMap((x: Any) => x.groups
+    .filter((y: Any) => y.diff < 0 && !(x.factoryId === dep.factoryId && y.group === g.group))
+    .map((y: Any) => ({ value: `${x.factoryId}|${y.group}`, group: y.group as string, short: -y.diff as number, name: `${x.name} · ${y.gender ? `${y.gender} ` : ''}${y.label}` })))
+    .sort((a: Any, b: Any) => b.short - a.short);
+  const [to, setTo] = useState('');
+  const target = targets.find((x: Any) => x.value === to) ?? targets[0];
   return (
     <div className="popover" onClick={onClose}>
-      <div className="card" style={{ maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+      <div className="card fit" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
-        <h3 style={{ marginBottom: 4 }}>{dep.name} · {g.gender && `${g.gender} `}{g.label} <span className="badge badge-ok">{left}명 여유</span></h3>
-        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
-          이번 달에 많이 일한 사람부터 보여 줍니다. 「휴무 부여」를 누르면 그 사람은 오늘 쉬는 것으로 바뀌고 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
+        <h3 style={{ marginBottom: 4 }}>
+          {dep.name} · {g.gender && `${g.gender} `}{g.label} {left > 0 ? <span className="badge badge-ok">{left}명 여유</span> : <span className="badge">{left < 0 ? `${-left}명 부족` : '맞음'}</span>}
+        </h3>
+        {target ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '4px 0 8px' }}>
+            <span className="dlg-label" style={{ margin: 0 }}>옮길 곳</span>
+            <select value={target.value} onChange={(e) => setTo(e.target.value)} style={{ flex: '1 1 220px', padding: 8, borderRadius: 8 }} aria-label="옮길 부서">
+              {targets.map((x: Any) => <option key={x.value} value={x.value}>{x.name} ({x.short}명 부족)</option>)}
+            </select>
+          </div>
+        ) : <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>지금 모자라는 부서가 없어 옮길 곳이 없습니다.</p>}
+        <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
+          이번 달에 많이 일한 사람부터 보여 줍니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
         </p>
-        <div className="recs">
-          {list.map((p: Any) => (
-            <div key={p.personId} className="rec">
-              <span className="rec-rank">{p.monthDays}</span>
-              <div className="rec-main">
-                <div className="rec-name"><strong>{p.name}</strong></div>
-                <div className="rec-why">{[p.company, p.crew && `${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`, `이번 달 ${p.monthDays}일 근무`, p.line && `라인 ${p.line}`].filter(Boolean).join(' · ')}</div>
+        <div className="recs fit-scroll">
+          {list.map((p: Any) => {
+            const blocked = !!target && target.group === 'W' && p.gender === 'M';
+            return (
+              <div key={p.personId} className="rec">
+                <span className="rec-rank">{p.monthDays}</span>
+                <div className="rec-main">
+                  <div className="rec-name"><strong>{p.name}</strong></div>
+                  <div className="rec-why">{[p.company, p.crew && `${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`, `이번 달 ${p.monthDays}일 근무`, p.line && `라인 ${p.line}`].filter(Boolean).join(' · ')}</div>
+                </div>
+                <div className="rec-act">
+                  {done[p.personId] ? <span className="badge badge-ok">{done[p.personId]}</span> : (
+                    <>
+                      {target && (
+                        <button className="btn btn-sm btn-primary" disabled={blocked} title={blocked ? '남자는 품질검사에 넣지 않습니다' : undefined} onClick={async () => {
+                          const [factoryId, group] = target.value.split('|');
+                          if (await act({ type: 'placeGroup', factoryId, group, personId: p.personId, date: d.date, shift: d.shift })) setDone((x) => ({ ...x, [p.personId]: `${target.name}로 옮김` }));
+                        }}>옮기기</button>
+                      )}
+                      <button className="btn btn-sm" onClick={async () => {
+                        if (await act({ type: 'giveRest', personId: p.personId, date: d.date, shift: d.shift })) setDone((x) => ({ ...x, [p.personId]: '휴무 처리됨' }));
+                      }}>휴무 부여</button>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="rec-act">
-                {done.includes(p.personId) ? <span className="badge badge-ok">휴무 처리됨</span> : (
-                  <button className="btn btn-sm" onClick={async () => {
-                    if (await act({ type: 'giveRest', personId: p.personId, date: d.date, shift: d.shift })) { setDone([...done, p.personId]); setLeft(left - 1); }
-                  }}>휴무 부여</button>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
