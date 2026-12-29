@@ -8,7 +8,7 @@ export class StoreError extends Error {}
 export interface CompanyRow { code: string; name: string; rev: number; demo: boolean }
 export interface AccountRow {
   company: string;
-  kind: 'admin' | 'worker';
+  kind: 'admin' | 'leader' | 'worker';
   loginId: string;
   pwHash: string | null;
   fails: number;

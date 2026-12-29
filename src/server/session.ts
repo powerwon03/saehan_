@@ -11,7 +11,8 @@ const MAX_AGE = 30 * 24 * 3600;
 
 export interface Session {
   c: string;
-  r: 'admin' | 'worker';
+  /** admin = 관리자(지원팀), leader = 반장(라인 배치만), worker = 근무자 */
+  r: 'admin' | 'leader' | 'worker';
   id: string;
   exp: number;
 }
@@ -51,7 +52,7 @@ export async function decodeSession(token: string | undefined): Promise<Session 
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const s = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Session;
-    if (!s.c || !s.id || (s.r !== 'admin' && s.r !== 'worker') || s.exp < Date.now() / 1000) return null;
+    if (!s.c || !s.id || (s.r !== 'admin' && s.r !== 'leader' && s.r !== 'worker') || s.exp < Date.now() / 1000) return null;
     return s;
   } catch {
     return null;
@@ -75,6 +76,13 @@ export async function getSession() {
 export async function requireAdmin() {
   const s = await getSession();
   if (!s || s.r !== 'admin') throw new HttpError(401, '관리자 로그인이 필요합니다.');
+  return s;
+}
+
+/** 관리자 또는 반장. 반장이 할 수 있는 일은 부르는 쪽에서 따로 거른다. */
+export async function requireStaff() {
+  const s = await getSession();
+  if (!s || (s.r !== 'admin' && s.r !== 'leader')) throw new HttpError(401, '로그인이 필요합니다.');
   return s;
 }
 

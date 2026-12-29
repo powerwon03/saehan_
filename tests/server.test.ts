@@ -8,7 +8,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = '';
 process.env.ADMIN_PASSWORD = 'test-admin-password';
 process.env.DEMO = 'on';
 
-import { loginAdmin, loginWorker, lockedWorkers, resetWorker, setPassword } from '@/server/accounts';
+import { LEADER_ID, leaderReady, loginAdmin, loginLeader, loginWorker, lockedWorkers, resetWorker, setPassword } from '@/server/accounts';
+import { LEADER_VIEWS, leaderCan } from '@/server/roles';
 import { adminAction, workerAction } from '@/server/actions';
 import { DEFAULT_COMPANY, DEMO_COMPANY, getCompany, mutate, read, resetDemo } from '@/server/store';
 import { boardView, workerView } from '@/server/views';
@@ -49,6 +50,35 @@ describe('로그인', () => {
   it('체험 회사에는 관리자 비밀번호 계정이 없다', async () => {
     expect(await loginAdmin(DEMO_COMPANY, 'admin', 'test-admin-password')).toMatchObject({ ok: false });
     expect(await loginAdmin(DEMO_COMPANY, 'admin', '1234')).toMatchObject({ ok: false });
+  });
+
+  it('반장: 관리자가 비밀번호를 정해야 들어가고, 그 비밀번호로 관리자가 될 수는 없다', async () => {
+    expect(await leaderReady(DEFAULT_COMPANY)).toBe(false);
+    expect(await loginLeader(DEFAULT_COMPANY, 'test-admin-password')).toMatchObject({ ok: false, error: 'invalid' });
+    await setPassword(DEFAULT_COMPANY, 'leader', LEADER_ID, 'leader-pw');
+    expect(await leaderReady(DEFAULT_COMPANY)).toBe(true);
+    expect(await loginLeader(DEFAULT_COMPANY, 'leader-pw')).toEqual({ ok: true, id: LEADER_ID });
+    expect(await loginLeader(DEFAULT_COMPANY, 'wrong')).toMatchObject({ ok: false, error: 'invalid' });
+    // 반장 계정은 관리자 계정과 따로 보관한다
+    expect(await loginAdmin(DEFAULT_COMPANY, LEADER_ID, 'leader-pw')).toMatchObject({ ok: false, error: 'invalid' });
+    expect(await loginLeader(DEMO_COMPANY, 'leader-pw')).toMatchObject({ ok: false });
+  });
+
+  it('반장은 「라인 배치」 화면과 그 동작만 할 수 있다', () => {
+    expect([...LEADER_VIEWS].sort()).toEqual(['alerts', 'board', 'slot']);
+    for (const type of ['autoAssign', 'confirm', 'setPlan', 'placeManual', 'replace', 'unassign', 'absence', 'request', 'placeOutsource']) {
+      expect(leaderCan({ type, date: '2026-01-05' })).toBe(true);
+    }
+    for (const type of ['placeGroup', 'giveRest', 'leaveDecide', 'personSave', 'personDelete', 'importPeople', 'settingsSave', 'postSave',
+      'productSave', 'agencyDelete', 'agencyToken', 'adminPassword', 'leaderPassword', 'unlock', 'demoReset', 'planWeek']) {
+      expect(leaderCan({ type, date: '2026-01-05' })).toBe(false);
+    }
+    // 그 교대의 필요 인원은 바꿀 수 있지만, 라인 · 제품 기준 인원은 못 바꾼다
+    expect(leaderCan({ type: 'needSet', date: '2026-01-05', shift: 'day', postId: 'f1-L1', need: 2 })).toBe(true);
+    expect(leaderCan({ type: 'needSet', postId: 'f1-L1', need: 2 })).toBe(false);
+    // 업체는 새로 등록만 할 수 있다
+    expect(leaderCan({ type: 'agencySave', name: '새업체' })).toBe(true);
+    expect(leaderCan({ type: 'agencySave', id: 'ag1', name: '바꾼이름' })).toBe(false);
   });
 
   describe('근무자: 사번 + 비밀번호', () => {

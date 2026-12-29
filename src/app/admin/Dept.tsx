@@ -25,7 +25,7 @@ async function copyText(text: string) {
   }
 }
 
-export default function Dept({ act, refresh, say, go, onPending }: TabProps & { onPending: (n: number) => void }) {
+export default function Dept({ act, refresh, say, onPending }: TabProps & { onPending: (n: number) => void }) {
   const [q, setQ] = useState<{ date?: string; shift?: string } | null>(null);
   const [d, setD] = useState<Any>(null);
   const [dlg, setDlg] = useState<Any>(null);
@@ -130,12 +130,9 @@ export default function Dept({ act, refresh, say, go, onPending }: TabProps & { 
             {short > 0 && spare > 0 && <span style={{ fontSize: 16, color: 'var(--ok)', marginLeft: 10 }}>다른 부서 {spare}명 여유</span>}
           </div>
         </div>
-        <div className="summary-actions">
-          <button className="btn" style={{ minHeight: 48 }} onClick={() => go('board')}>라인 배치 (반장) →</button>
-        </div>
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
-        여기서는 부서까지만 정합니다. 이름을 누르면 결근 · 휴무 부여 · 다른 부서로 보내기를 할 수 있고, 어느 라인에 설지는 반장이 「라인 배치」에서 정합니다.
+        여기서는 부서까지만 정합니다. 이름을 누르면 결근 · 휴무 부여 · 다른 부서로 보내기를 할 수 있고, 어느 라인에 설지는 반장이 반장 계정으로 들어가 정합니다.
       </p>
 
       {d.depts.map((dep: Any) => (

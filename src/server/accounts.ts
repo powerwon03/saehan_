@@ -1,4 +1,4 @@
-// 로그인: 관리자 = 아이디 + 비밀번호, 근무자 = 사번 + 개인 비밀번호(처음에는 전화번호 뒤 4자리).
+// 로그인: 관리자 = 아이디 + 비밀번호, 반장 = leader + 비밀번호, 근무자 = 사번 + 개인 비밀번호(처음에는 전화번호 뒤 4자리).
 // 5번 틀리면 10분 잠긴다.
 import { getBackend, read } from './store';
 import { hashPassword, safeEqual, verifyPassword } from './password';
@@ -34,6 +34,22 @@ export async function loginAdmin(company: string, loginId: string, password: str
   return attempt(a, () => verifyPassword(password, hash));
 }
 
+/** 반장 계정: 회사마다 하나(아이디 leader). 「라인 배치」만 할 수 있다. 비밀번호는 관리자가 「관리」에서 정한다. */
+export const LEADER_ID = 'leader';
+
+export async function loginLeader(company: string, password: string): Promise<LoginResult> {
+  const b = await getBackend();
+  const a = await b.getAccount(company, 'leader', LEADER_ID);
+  if (!a || !a.pwHash) return { ok: false, error: 'invalid' }; // 관리자가 비밀번호를 정하기 전
+  const hash = a.pwHash;
+  return attempt(a, () => verifyPassword(password, hash));
+}
+
+/** 반장 계정 비밀번호가 정해져 있는지 */
+export async function leaderReady(company: string) {
+  return !!(await (await getBackend()).getAccount(company, 'leader', LEADER_ID))?.pwHash;
+}
+
 export async function loginWorker(company: string, empNo: string, password: string): Promise<LoginResult> {
   const p = await read(company, (s) => {
     const x = s.people.find((q) => q.active && q.empNo.toLowerCase() === empNo.trim().toLowerCase());
@@ -50,7 +66,7 @@ export async function loginWorker(company: string, empNo: string, password: stri
   });
 }
 
-export async function setPassword(company: string, kind: 'admin' | 'worker', loginId: string, password: string) {
+export async function setPassword(company: string, kind: 'admin' | 'leader' | 'worker', loginId: string, password: string) {
   const b = await getBackend();
   await b.putAccount({ company, kind, loginId, pwHash: await hashPassword(password), fails: 0, lockedUntil: 0 });
 }

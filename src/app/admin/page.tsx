@@ -1,6 +1,8 @@
 'use client';
-// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 라인 배치 · 휴무 승인 · 근로자 관리 · 아웃소싱
+// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 휴무 승인 · 근로자 관리 · 아웃소싱
 // 「배치」는 관리자(지원팀)가 부서까지만 정하는 화면이고, 「라인 배치」는 반장이 어느 라인에 설지 정하는 화면이다.
+// 그래서 계정에 따라 메뉴가 다르다: 관리자(admin)에게는 「라인 배치」가 없고, 반장(leader)에게는 「라인 배치」만 있다.
+// 서버도 같은 기준으로 막는다(src/server/roles.ts).
 // 가끔 쓰는 것(제품 · 라인, 관리자 비밀번호, 엑셀 가져오기)은 오른쪽 위 「관리」 버튼 안에 모았다.
 // 「설정」 메뉴는 뺐다. 근무시간·교대 주기·배치 점수 등을 고치는 화면은 SettingsTab.tsx 에 그대로 있다.
 // 「생산계획」 메뉴도 뺐다. 라인별 생산 제품은 「라인 배치」에서 교대마다 고른다. 주 단위로 적는 화면은 Plan.tsx 에 그대로 있다.
@@ -25,8 +27,10 @@ export interface TabProps {
 }
 
 const TABS: [string, string][] = [
-  ['dept', '배치'], ['board', '라인 배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
+  ['dept', '배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
 ];
+/** 반장 계정의 메뉴 */
+const LEADER_TABS: [string, string][] = [['board', '라인 배치']];
 const SAVE_LABEL: Record<string, string> = { loading: '불러오는 중', saved: '저장됨', saving: '저장 중', error: '저장 재시도 중' };
 
 export default function Admin() {
@@ -49,8 +53,9 @@ export default function Admin() {
 
   useEffect(() => {
     get('/api/me').then((m) => {
-      if (m.session?.role !== 'admin') window.location.replace('/');
-      else { setMe(m); setSaving('saved'); }
+      const role = m.session?.role;
+      if (role !== 'admin' && role !== 'leader') window.location.replace('/');
+      else { if (role === 'leader') setTab('board'); setMe(m); setSaving('saved'); }
     }).catch((e) => say(e.message, true));
   }, [say]);
 
@@ -78,7 +83,8 @@ export default function Admin() {
       const fresh = a.reports.filter((r: Any) => seenReports.current && !seenReports.current.has(r.id));
       seenReports.current = new Set([...(seenReports.current ?? []), ...a.reports.map((r: Any) => r.id)]);
       if (fresh.length) {
-        say(`${fresh.map((r: Any) => r.name).join(', ')} 님이 「오늘 못 나와요」를 눌렀습니다. 휴무 승인 메뉴에서 확인하세요.`, true);
+        const where = me.session.role === 'leader' ? '아래 「결근 · 예외 상황」에서 확인하세요.' : '휴무 승인 메뉴에서 확인하세요.';
+        say(`${fresh.map((r: Any) => r.name).join(', ')} 님이 「오늘 못 나와요」를 눌렀습니다. ${where}`, true);
       }
     }).catch(() => { /* 다음에 다시 */ });
   }, [me, refresh, say]);
@@ -100,6 +106,8 @@ export default function Admin() {
 
   if (!me) return <div className="loading">확인 중</div>;
   const s = me.session;
+  const leader = s.role === 'leader';
+  const tabs = leader ? LEADER_TABS : TABS;
   const props: TabProps = { act, refresh, me, say, go: setTab };
   // 「관리」 안의 화면: master = 제품 · 라인, import = 엑셀 가져오기
   const manage = tab === 'master' || tab === 'import';
@@ -109,7 +117,7 @@ export default function Admin() {
       <header className="admin-top">
         <span className="brand">새한 프라텍</span>
         <nav>
-          {TABS.map(([k, label]) => (
+          {tabs.map(([k, label]) => (
             <a key={k} href={`#${k}`} className={tab === k ? 'active' : ''} onClick={(e) => { e.preventDefault(); setTab(k); }}>
               {label}
               {k === 'leaves' && pending > 0 && <span className="nav-count">{pending}</span>}
@@ -118,8 +126,9 @@ export default function Admin() {
         </nav>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <span className={`save save-${saving}`}>{SAVE_LABEL[saving]}</span>
-          <button className={`btn btn-sm${manage ? ' on' : ''}`} title="제품 · 라인, 관리자 비밀번호, 엑셀 가져오기" onClick={() => setTab('master')}>관리</button>
-          {s.demo && (
+          {leader && <span className="badge">반장 계정</span>}
+          {!leader && <button className={`btn btn-sm${manage ? ' on' : ''}`} title="제품 · 라인, 비밀번호, 엑셀 가져오기" onClick={() => setTab('master')}>관리</button>}
+          {s.demo && !leader && (
             <button className="btn btn-sm" onClick={() => confirm('이 회사 데이터를 데모 처음 상태로 되돌릴까요?') && void act({ type: 'demoReset' })}>데모 초기화</button>
           )}
           <button className="btn btn-sm" onClick={async () => { await post('/api/logout', {}).catch(() => null); window.location.replace('/'); }}>처음으로</button>
@@ -127,12 +136,12 @@ export default function Admin() {
       </header>
       {me.storage?.note && <div className="notice-bar">{me.storage.note}</div>}
       <main className="admin-main">
-        {tab === 'dept' && <Dept {...props} onPending={setPending} />}
-        {tab === 'board' && <Board {...props} onPending={setPending} />}
-        {tab === 'leaves' && <Leaves {...props} />}
-        {tab === 'people' && <People {...props} />}
-        {tab === 'outsource' && <Outsource {...props} />}
-        {manage && (
+        {leader && <Board {...props} onPending={setPending} />}
+        {!leader && tab === 'dept' && <Dept {...props} onPending={setPending} />}
+        {!leader && tab === 'leaves' && <Leaves {...props} />}
+        {!leader && tab === 'people' && <People {...props} />}
+        {!leader && tab === 'outsource' && <Outsource {...props} />}
+        {!leader && manage && (
           <div className="toolbar">
             <strong style={{ fontSize: 17, color: 'var(--navy)' }}>관리</strong>
             <div className="seg">
@@ -141,8 +150,8 @@ export default function Admin() {
             </div>
           </div>
         )}
-        {tab === 'import' && <Excel {...props} />}
-        {tab === 'master' && <Master {...props} />}
+        {!leader && tab === 'import' && <Excel {...props} />}
+        {!leader && tab === 'master' && <Master {...props} />}
       </main>
       {toast && <div className={`toast${toast.bad ? ' bad' : ''}`} role="status">{toast.text}</div>}
     </>

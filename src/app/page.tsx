@@ -1,5 +1,5 @@
 'use client';
-// 첫 화면. 왼쪽은 로그인(관리자 = admin + 비밀번호, 근무자 = 사번 + 비밀번호),
+// 첫 화면. 왼쪽은 로그인(관리자 = admin + 비밀번호, 반장 = leader + 비밀번호, 근무자 = 사번 + 비밀번호),
 // 오른쪽은 체험 회사 전용 「저장된 체험 계정」. 체험 계정은 실제 회사 데이터에 닿지 않는다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get, post, qs, type Any } from './client';
@@ -8,8 +8,8 @@ import { CREW_LABEL, LANG_LABEL } from '@/lib/labels';
 interface Acc {
   id: string;
   password: string;
-  kind: 'admin' | 'worker';
-  role: 'admin' | 'working' | 'sub1' | 'sub2';
+  kind: 'admin' | 'leader' | 'worker';
+  role: 'admin' | 'leader' | 'working' | 'sub1' | 'sub2';
   title: string;
   desc: string;
 }
@@ -17,6 +17,7 @@ interface Acc {
 const DEMO_PW = '1234';
 const ACCOUNTS: Acc[] = [
   { id: 'admin', password: DEMO_PW, kind: 'admin', role: 'admin', title: '관리자', desc: '부서별 배치, 부족 인원 채우기, 휴무 부여' },
+  { id: 'leader', password: DEMO_PW, kind: 'leader', role: 'leader', title: '반장', desc: '라인 배치: 어느 라인에 설지 정하기' },
   { id: 'worker1', password: DEMO_PW, kind: 'worker', role: 'working', title: '오늘 근무', desc: '「오늘 못 나와요」 결근 신고' },
   { id: 'worker2', password: DEMO_PW, kind: 'worker', role: 'sub1', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
   { id: 'worker3', password: DEMO_PW, kind: 'worker', role: 'sub2', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
@@ -32,6 +33,8 @@ function initialOf(name: string) {
   const ch = CHO[Math.floor(c / 588)];
   return BASE[ch] ?? ch;
 }
+/** 로그인 아이디로 계정 종류를 정한다: admin = 관리자, leader · 반장 = 반장, 그 밖은 근무자(사번) */
+const roleOfId = (key: string): 'admin' | 'leader' | 'worker' => (key === 'admin' ? 'admin' : key === 'leader' || key === '반장' ? 'leader' : 'worker');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const crewText = (p: Any) => (p.crew ? ` · ${CREW_LABEL[p.crew as 'A']}` : '');
 
@@ -81,14 +84,15 @@ export default function Home() {
   const shiftLabel = cast?.shift === 'night' ? '야간' : '주간';
 
   // 체험 회사에 들어가기
-  async function enter(kind: 'admin' | 'worker', personId: string | undefined, mark: string) {
+  async function enter(kind: 'admin' | 'leader' | 'worker', personId: string | undefined, mark: string) {
     setBusy(mark);
     setErr('');
     try {
       await post('/api/enter', { role: kind, id: personId });
-      window.location.href = kind === 'admin'
-        ? (cast ? `/admin?${qs({ shift: cast.shift, factory: cast.factoryId, date: cast.date })}` : '/admin')
-        : '/worker';
+      // 관리자와 반장은 같은 주소로 들어가고, 계정에 따라 메뉴가 다르게 나온다
+      window.location.href = kind === 'worker'
+        ? '/worker'
+        : (cast ? `/admin?${qs({ shift: cast.shift, factory: cast.factoryId, date: cast.date })}` : '/admin');
     } catch (e) {
       setErr((e as Error).message);
       setBusy(null);
@@ -137,8 +141,8 @@ export default function Home() {
     setErr('');
     setPressing(true);
     try {
-      const r = await post('/api/login', { company: company || undefined, role: key === 'admin' ? 'admin' : 'worker', id: id.trim(), password: pw });
-      window.location.href = r.role === 'admin' ? '/admin' : '/worker';
+      const r = await post('/api/login', { company: company || undefined, role: roleOfId(key), id: id.trim(), password: pw });
+      window.location.href = r.role === 'worker' ? '/worker' : '/admin';
     } catch (e2) {
       setErr((e2 as Error).message);
       setBusy(null);
@@ -231,13 +235,13 @@ export default function Home() {
                   <button key={acc.id} type="button" className={`saved-item ${acc.kind} ${busy === acc.id ? 'on' : ''}`} disabled={busy !== null || loading} onClick={() => pressSaved(acc, person)}>
                     <span className="saved-role">{acc.title}</span>
                     <span className="saved-main">
-                      <strong>{acc.kind === 'admin' ? '관리자 계정' : person?.name ?? '불러오는 중…'}</strong>
+                      <strong>{acc.kind === 'admin' ? '관리자 계정' : acc.kind === 'leader' ? '반장 계정' : person?.name ?? '불러오는 중…'}</strong>
                       <em>
-                        {acc.kind === 'admin'
+                        {acc.kind !== 'worker'
                           ? `${acc.desc} · 오늘 ${shiftLabel}`
                           : person ? `${person.factory}${crewText(person)} · ${LANG_LABEL[person.lang] ?? ''} 화면` : ''}
                       </em>
-                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '관리자가 「라인 배치」에서 자동 배치 → 확정한 뒤 결근 신고' : acc.desc}</em>}
+                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '반장이 「라인 배치」에서 자동 배치 → 확정한 뒤 결근 신고' : acc.desc}</em>}
                     </span>
                     <span className="saved-cred">{acc.id}<br />••••</span>
                   </button>
@@ -252,6 +256,7 @@ export default function Home() {
               <li><b>오늘 근무</b> 「오늘 못 나와요」</li>
               <li><b>관리자</b> 부족한 부서의 「사람 찾기」에서 휴무 근무자에게 요청</li>
               <li><b>오늘 휴무</b> 「갈 수 있어요」 → 배치표 복구</li>
+              <li><b>반장</b> 「라인 배치」에서 자동 배치 → 확정</li>
             </ol>
             <button type="button" className="w-link saved-more" disabled={busy !== null} onClick={() => setPicking(true)}>
               다른 근무자로 들어가기 (명단에서 이름 찾기) →

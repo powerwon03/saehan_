@@ -467,7 +467,7 @@ function runAdmin(s: State, now: number, a: A): unknown {
     case 'absence': {
       const kinds: AbsenceKind[] = ['absent', 'sick', 'early', 'late'];
       const kind = kinds.includes(a.kind as AbsenceKind) ? (a.kind as AbsenceKind) : 'absent';
-      const ab = reportAbsence(s, { personId: str(a.personId), date: dateOf(a.date), shift: shiftOf(a.shift), kind, reportedBy: 'support' }, now);
+      const ab = reportAbsence(s, { personId: str(a.personId), date: dateOf(a.date), shift: shiftOf(a.shift), kind, reportedBy: a.by === 'leader' ? 'leader' : 'support' }, now);
       if (!ab) throw new FlowError('이미 신고된 결근입니다.');
       return { status: ab.status };
     }

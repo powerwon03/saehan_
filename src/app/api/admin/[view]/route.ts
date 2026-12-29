@@ -1,4 +1,5 @@
-import { api, HttpError, requireAdmin } from '@/server/session';
+import { api, HttpError, requireStaff } from '@/server/session';
+import { LEADER_VIEWS } from '@/server/roles';
 import { read } from '@/server/store';
 import { lockedWorkers } from '@/server/accounts';
 import { alertsView, attendanceView, boardView, deptView, evalView, leavesView, masterView, outsourceView, peopleView, planView, slotView } from '@/server/views';
@@ -6,8 +7,10 @@ import { isDate } from '@/lib/dates';
 
 export async function GET(req: Request, ctx: { params: Promise<{ view: string }> }) {
   return api(async () => {
-    const s = await requireAdmin();
+    const s = await requireStaff();
     const { view } = await ctx.params;
+    // 반장은 「라인 배치」 화면에 필요한 것만 본다
+    if (s.r === 'leader' && !LEADER_VIEWS.has(view)) throw new HttpError(403, '반장 계정으로는 볼 수 없는 화면입니다.');
     const q = new URL(req.url).searchParams;
     const g = (k: string) => q.get(k) ?? undefined;
     switch (view) {
