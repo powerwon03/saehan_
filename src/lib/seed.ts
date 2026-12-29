@@ -204,19 +204,6 @@ function seedPeople(s: State): Person[] {
     if (c > 0) p.name = `${p.name}${c + 1}`;
   }
 
-  // 근무 이력에서 계산한 숙련도를 표에 미리 적어 둔다(관리자가 바로 고칠 수 있게)
-  for (const p of people) {
-    for (const post of s.posts) {
-      if (post.factoryId !== p.factoryId || post.unmanned) continue;
-      let lv: number;
-      if (post.kind === 'fixed') lv = p.fixedPostId === post.id ? 3 : p.role === post.role ? 2 : 0;
-      else {
-        const e = p.experience[post.id] ?? 0;
-        lv = e >= 30 ? 3 : e >= 10 ? 2 : e >= 1 ? 1 : 0;
-      }
-      if (lv > 0) p.skills[post.id] = lv;
-    }
-  }
   return people;
 }
 
@@ -246,7 +233,7 @@ const V_MN = ['바트에르덴', '간볼드', '뭉흐바트', '오윤치멕', '�
 
 /**
  * 실제 회사 데이터에서 체험용 데이터를 만든다. 공장·라인·제품·표준 인원·기준 계획과
- * 사람 수·조·역할·숙련도는 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
+ * 사람 수·조·역할·근무 이력은 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
  * 체험 회사는 비밀번호 없이 들어가므로 실제 이름을 보여 주지 않기 위해서다.
  * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어) · 아웃소싱 업체 이름은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
  */

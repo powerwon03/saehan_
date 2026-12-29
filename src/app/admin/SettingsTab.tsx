@@ -1,6 +1,6 @@
 'use client';
 // 설정: 회사가 직접 정하는 값 — 교대 시간, 인정 시간, 주 최대 근로시간, 요청 기한, 배치 점수 가중치,
-// 숙련도별 가동률, 교대 달력(주기·조별 시작·공장별 기준일), 관리자 비밀번호.
+// 자리 경험 단계별 점수, 교대 달력(주기·조별 시작·공장별 기준일), 관리자 비밀번호.
 import { useEffect, useRef, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
@@ -10,7 +10,7 @@ import { dow } from '@/lib/dates';
 const W: [string, string][] = [
   ['samePost', '최근 같은 자리'], ['sameProduct', '같은 제품 경험'], ['sameFactory', '같은 공장'], ['roleMatch', '역할 일치'], ['recentSub', '최근 대체 1회당 감점'],
 ];
-const SKILLS = ['없음', '초급', '중급', '숙련'];
+const SKILLS = ['없음', '1~9번', '10번 이상', '30번 이상'];
 
 export default function SettingsTab({ act, refresh, say, me }: TabProps) {
   const [d, setD] = useState<Any>(null);
@@ -69,7 +69,7 @@ export default function SettingsTab({ act, refresh, say, me }: TabProps) {
               </label>
             ))}
           </div>
-          <div className="dlg-label" style={{ marginTop: 16 }}>숙련도별 예상 가동률 (%)</div>
+          <div className="dlg-label" style={{ marginTop: 16 }}>그 자리에 선 횟수별 점수 (%)</div>
           <div className="form-grid cols-4">
             {SKILLS.map((label, i) => (
               <label key={i}>{label}

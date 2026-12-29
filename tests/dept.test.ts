@@ -235,7 +235,8 @@ describe('규칙', () => {
       const s = seedDemo();
       const crew = s.people.filter((p) => p.factoryId === 'f1' && p.crew === 'A' && p.role === '검사원');
       const [a, b] = crew;
-      for (const p of crew) { p.skills = { ...p.skills, 'f1-L1': p === a || p === b ? 3 : 0 }; p.experience = {}; p.productExperience = {}; p.lastPostId = null; }
+      // L-1 은 a 와 b 만 익숙하고(30번), 다른 라인 경험은 그대로 둔다
+      for (const p of crew) { p.experience = { ...p.experience, 'f1-L1': p === a || p === b ? 30 : 0 }; p.productExperience = {}; p.lastPostId = null; }
       // a 는 지난 며칠 동안 L-1 에 섰다
       for (const d of [-1, -2, -3]) {
         s.assignments.push({ id: `old${d}`, date: addDays(D, d), shift: 'day', factoryId: 'f1', postId: 'f1-L1', personId: a.id, source: 'auto', locked: false, reason: '', flags: [], counted: true, createdAt: '' });

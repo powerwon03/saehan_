@@ -1,5 +1,5 @@
 // 업무 규칙 엔진 — 화면·저장소와 무관한 순수 함수.
-// 필요 인원 계산, 근무 가능 판단, 숙련도, 배치 점수, 자동 배치 계획, 대체 인력 추천.
+// 필요 인원 계산, 근무 가능 판단, 자리 경험, 배치 점수, 자동 배치 계획, 대체 인력 추천.
 import type {
   Absence, Assignment, AssignSource, Board, Factory, Gender, Person, PlanCell, Post, Product, Shift, Standard, State,
 } from './types';
@@ -329,13 +329,13 @@ export function cannotWorkExtra(s: State, p: Person, date: string, shift: Shift)
 /** 그 교대에 더 나오면 주 최대 근로시간을 넘는지 */
 export const overHours = (s: State, p: Person, date: string) => weekHours(s, p, date) + s.settings.shiftHours > s.settings.maxWeekHours;
 
-// ───────────────────────── 5.4 숙련도 ─────────────────────────
+// ───────────────────────── 5.4 자리 경험 ─────────────────────────
+// 숙련도를 사람이 따로 적지 않는다. 그 자리에 선 횟수(근무 이력)와 역할 · 지정 자리로만 본다.
 
+/** 그 자리 경험 단계 0~3: 0 없음 · 1 조금(1~9번) · 2 혼자 가능(10번 이상) · 3 익숙함(30번 이상) */
 export function skillOf(s: State, p: Person, post: Post): number {
   // 부서 단위 자리는 라인이 정해지지 않았으므로 같은 구분의 사람이면 단독 가능으로 본다
   if (isGrp(post.id)) return groupOfPerson(p) === grpInfo(post.id).group ? 2 : 0;
-  const manual = p.skills[post.id];
-  if (manual !== undefined && manual !== null) return Math.max(0, Math.min(3, manual));
   if (post.kind === 'fixed') return p.fixedPostId === post.id ? 3 : p.role === post.role ? 2 : 0;
   const n = p.experience[post.id] ?? 0;
   return n >= 30 ? 3 : n >= 10 ? 2 : n >= 1 ? 1 : 0;
@@ -359,7 +359,7 @@ export function score(s: State, p: Person, row: NeedRow, date: string, asSub: bo
   let v = rateOf(s, skillOf(s, p, post)) * 100;
   if (p.lastPostId === post.id) v += w.samePost;
   v += Math.min(p.experience[post.id] ?? 0, 50) * 0.2;
-  // 라인 배정은 「생산 제품 → 숙련도」 순으로 본다: 그 제품을 해 본 사람이 숙련도 차이보다 항상 앞선다.
+  // 라인 배정은 「생산 제품 → 자리 경험」 순으로 본다: 그 제품을 해 본 사람이 그 라인에 선 횟수 차이보다 항상 앞선다.
   const made = row.productId ? p.productExperience[row.productId] ?? 0 : 0;
   if (made > 0) v += 200 + Math.min(made, 50) * 0.4 + w.sameProduct;
   if (p.factoryId === post.factoryId) v += w.sameFactory;
@@ -484,7 +484,7 @@ export function planAssign(s: State, factoryId: string, date: string, shift: Shi
     else rest.push(row);
   }
 
-  // 5. 어려운 라인부터, 그다음 단독 가능(숙련도 2 이상) 후보가 적은 자리부터, 같으면 priority 높은 자리부터.
+  // 5. 어려운 라인부터, 그다음 혼자 설 수 있는(경험 단계 2 이상) 후보가 적은 자리부터, 같으면 priority 높은 자리부터.
   const hard = new Set(s.settings.hardPosts ?? []);
   const order = rest
     .map((row, i) => ({ row, i, hard: hard.has(row.post.id) ? 1 : 0, solo: pool.filter((p) => skillOf(s, p, row.post) >= 2).length }))
@@ -590,7 +590,7 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     const monthDays = monthWorkDays(s, p, slot.date);
     const avail = type === 'off' && isAvail(s, p.id, slot.date);
     // 앞 기준이 항상 이기도록 점수를 자릿수로 나눈다.
-    // ① 쉬는 사람 → ② 「나올 수 있어요」를 눌러 둔 사람 → ③ 같은 부서 → ④ 이번 달 실 근무일수가 적은 사람 → ⑤ 같은 제품 경험 → ⑥ 숙련도
+    // ① 쉬는 사람 → ② 「나올 수 있어요」를 눌러 둔 사람 → ③ 같은 부서 → ④ 이번 달 실 근무일수가 적은 사람 → ⑤ 같은 제품 경험 → ⑥ 그 자리 경험
     const v =
       (type === 'off' ? 10_000_000_000 : 0) +
       (avail ? 1_000_000_000 : 0) +

@@ -1,26 +1,17 @@
 'use client';
-// 근로자 관리: 신규 입사 등록, 수정, 퇴사 처리(기록은 남김)·복직·완전 삭제, 숙련도 표, 로그인 잠금 풀기.
+// 근로자 관리: 신규 입사 등록, 수정, 퇴사 처리(기록은 남김)·복직·완전 삭제, 근태 평가, 로그인 잠금 풀기.
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
-import { CREW_SHORT, LINE_ROLE, ROLES, SKILL_NAME, SKILL_SHORT } from '@/lib/labels';
+import { CREW_SHORT, LINE_ROLE, ROLES } from '@/lib/labels';
 import Eval from './Eval';
 
 const CREWS = ['A', 'B', 'C', 'DAY'] as const;
 const CREW_NAME: Record<string, string> = { A: 'A조', B: 'B조', C: 'C조', DAY: '주간 고정' };
 
-/** 숙련도 0~3: 직접 정한 값이 우선, 없으면 고정 자리는 지정·역할로, 라인은 근무 이력으로 */
-function levelOf(p: Any, post: Any): number {
-  const manual = p.skills?.[post.id];
-  if (manual !== undefined && manual !== null) return manual;
-  if (post.kind === 'fixed') return p.fixedPostId === post.id ? 3 : p.role === post.role ? 2 : 0;
-  const n = p.experience?.[post.id] ?? 0;
-  return n >= 30 ? 3 : n >= 10 ? 2 : n >= 1 ? 1 : 0;
-}
-
 export default function People({ act, refresh, say, go }: TabProps) {
   const [d, setD] = useState<Any>(null);
-  const [view, setView] = useState<'list' | 'matrix' | 'eval'>('list');
+  const [view, setView] = useState<'list' | 'eval'>('list');
   const [status, setStatus] = useState<'active' | 'left' | 'all'>('active');
   const [factory, setFactory] = useState('');
   const [find, setFind] = useState('');
@@ -40,7 +31,6 @@ export default function People({ act, refresh, say, go }: TabProps) {
   const active = d.people.filter((p: Any) => p.active).length;
   // 결원이 생기면 쉬는 사람에게 전화로 연락하므로 모든 재직자의 연락처가 있어야 한다
   const missing = d.people.filter((p: Any) => p.active && !p.phone).length;
-  const posts = d.posts.filter((p: Any) => p.factoryId === factory && !p.unmanned);
 
   return (
     <div>
@@ -55,7 +45,6 @@ export default function People({ act, refresh, say, go }: TabProps) {
       <div className="toolbar">
         <div className="seg">
           <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
-          <button className={view === 'matrix' ? 'on' : ''} onClick={() => setView('matrix')}>숙련도 표</button>
           <button className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
         </div>
         <div className="seg">
@@ -79,16 +68,14 @@ export default function People({ act, refresh, say, go }: TabProps) {
 
       {view === 'eval' ? (
         <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
-      ) : view === 'list' ? (
+      ) : (
         <div className="table-scroll">
           <table className="grid">
             <thead>
-              <tr><th>사번</th><th>이름</th><th>조</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>주요 숙련</th><th>상태</th><th style={{ width: 210 }} /></tr>
+              <tr><th>사번</th><th>이름</th><th>조</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
             </thead>
             <tbody>
-              {list.map((p: Any) => {
-                const top = posts.map((post: Any) => ({ post, lv: levelOf(p, post) })).filter((x: Any) => x.lv >= 2).sort((a: Any, b: Any) => b.lv - a.lv).slice(0, 3);
-                return (
+              {list.map((p: Any) => (
                   <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
                     <td>{p.empNo}</td>
                     <td><strong>{p.name}</strong>{d.locked.includes(p.id) && <span className="badge badge-danger" style={{ marginLeft: 6 }}>잠김</span>}</td>
@@ -103,9 +90,6 @@ export default function People({ act, refresh, say, go }: TabProps) {
                     <td>{p.affiliation} · {p.role}{p.fixedPostId ? ' (지정)' : ''}</td>
                     <td>{p.phone || (p.active ? <span className="badge badge-danger">없음</span> : '-')}</td>
                     <td>{p.hiredAt || '-'}</td>
-                    <td>
-                      {top.length ? top.map((x: Any) => <span key={x.post.id} className={`lv lv-${x.lv}`}>{x.post.code} {SKILL_SHORT[x.lv]}</span>) : <span className="muted">-</span>}
-                    </td>
                     <td>{p.active ? <span className="badge badge-ok">재직</span> : <span className="badge">퇴사 {p.leftAt}</span>}</td>
                     <td>
                       <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -124,41 +108,11 @@ export default function People({ act, refresh, say, go }: TabProps) {
                       </span>
                     </td>
                   </tr>
-                );
-              })}
-              {!list.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center', padding: 24 }}>해당하는 근로자가 없습니다.</td></tr>}
+              ))}
+              {!list.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center', padding: 24 }}>해당하는 근로자가 없습니다.</td></tr>}
             </tbody>
           </table>
         </div>
-      ) : (
-        <>
-          <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
-            칸을 누르면 숙련도가 바뀝니다: - 없음 → 초급(보조 필요) → 중급(단독 가능) → 숙련(지도 가능). 대체 인력 추천과 자동 배치에 바로 반영됩니다.
-          </p>
-          <div className="table-scroll">
-            <table className="grid matrix">
-              <thead>
-                <tr><th>이름</th>{posts.map((post: Any) => <th key={post.id} title={post.name}>{post.code}</th>)}</tr>
-              </thead>
-              <tbody>
-                {list.map((p: Any) => (
-                  <tr key={p.id}>
-                    <td><strong>{p.name}</strong> <span className="muted">{CREW_SHORT[p.crew as 'A'] ?? p.crew}</span></td>
-                    {posts.map((post: Any) => {
-                      const lv = levelOf(p, post);
-                      return (
-                        <td key={post.id}>
-                          <button className={`lv-cell lv-${lv}`} title={`${post.code} · ${SKILL_NAME[lv]}`}
-                            onClick={() => act({ type: 'skillSet', personId: p.id, postId: post.id, level: (lv + 1) % 4 })}>{SKILL_SHORT[lv]}</button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
       )}
 
       {edit && <PersonDialog d={d} person={edit === 'new' ? null : edit} defaultFactory={factory} act={act} onClose={() => setEdit(null)} />}
@@ -170,14 +124,12 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
   const [f, setF] = useState<Any>(() => person ? {
     empNo: person.empNo, name: person.name, affiliation: person.affiliation, crew: person.crew, role: person.role, gender: person.gender || 'F',
     phone: person.phone, factoryId: person.factoryId, lang: person.lang, hiredAt: person.hiredAt, fixedPostId: person.fixedPostId ?? '',
-    skills: Object.fromEntries(d.posts.filter((p: Any) => p.factoryId === person.factoryId).map((p: Any) => [p.id, levelOf(person, p)])),
   } : {
     empNo: d.nextEmpNo, name: '', affiliation: '', crew: 'A', role: LINE_ROLE, gender: 'F', phone: '',
-    factoryId: defaultFactory, lang: 'ko', hiredAt: d.today, fixedPostId: '', skills: {},
+    factoryId: defaultFactory, lang: 'ko', hiredAt: d.today, fixedPostId: '',
   });
   const [err, setErr] = useState('');
   const set = (k: string, v: Any) => setF((x: Any) => ({ ...x, [k]: v }));
-  const posts = d.posts.filter((p: Any) => p.factoryId === f.factoryId && !p.unmanned);
   const locked = person && d.locked.includes(person.id);
 
   return (
@@ -215,22 +167,6 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
               {d.posts.filter((p: Any) => p.factoryId === f.factoryId && p.kind === 'fixed').map((p: Any) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
             </select>
           </label>
-        </div>
-        <div className="dlg-label" style={{ marginTop: 16 }}>숙련도 (Skill Matrix)</div>
-        <div className="skill-edit">
-          {posts.map((p: Any) => {
-            const lv = f.skills?.[p.id] ?? 0;
-            return (
-              <div key={p.id} className="skill-row">
-                <span title={p.name}><strong>{p.code}</strong> <span className="muted">{p.name}</span></span>
-                <div className="seg seg-sm">
-                  {[0, 1, 2, 3].map((n) => (
-                    <button key={n} type="button" className={lv === n ? 'on' : ''} onClick={() => set('skills', { ...f.skills, [p.id]: n })}>{SKILL_SHORT[n]}</button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
         </div>
         {person && (
           <div className="account-box">

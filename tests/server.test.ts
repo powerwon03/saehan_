@@ -171,7 +171,7 @@ describe('근무자 권한', () => {
 });
 
 describe('엑셀 가져오기 · 데모 초기화', () => {
-  it('직원 명단: 사번 기준 등록·수정, 퇴사일, 라인 코드 열 = 숙련도. 모르는 값은 행 오류', async () => {
+  it('직원 명단: 사번 기준 등록·수정, 퇴사일. 라인 코드 열(예전 숙련도)은 읽지 않는다. 모르는 값은 행 오류', async () => {
     const r = await mutate(DEFAULT_COMPANY, (s, now) => adminAction(s, now, {
       type: 'importPeople',
       rows: [
@@ -185,7 +185,9 @@ describe('엑셀 가져오기 · 데모 초기화', () => {
     expect(r.errors).toHaveLength(1);
     expect(r.errors[0]).toContain('5행');
     const people = await read(DEFAULT_COMPANY, (s) => s.people);
-    expect(people.find((p) => p.empNo === 'SH9001')).toMatchObject({ crew: 'C', skills: { 'f1-L1': 3 }, phone: '010-1234-5678' });
+    expect(people.find((p) => p.empNo === 'SH9001')).toMatchObject({ crew: 'C', phone: '010-1234-5678' });
+    expect(people.find((p) => p.empNo === 'SH9001')!.skills['f1-L1']).toBeUndefined();
+    expect(people.find((p) => p.empNo === 'SH9100')!.skills).toEqual({});
     expect(people.find((p) => p.empNo === 'SH9100')).toMatchObject({
       crew: 'DAY', role: '운반', gender: 'F', lang: 'vi', factoryId: 'f2', hiredAt: '2026-03-02', fixedPostId: 'f2-MV', affiliation: '협력사',
     });

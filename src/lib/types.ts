@@ -77,7 +77,7 @@ export interface Person {
   experience: Record<string, number>;
   /** 제품별 근무 횟수 */
   productExperience: Record<string, number>;
-  /** 관리자가 직접 정한 숙련도 0~3 (있으면 이력보다 우선) */
+  /** 예전에 직접 적던 숙련도. 지금은 쓰지 않는다(저장소의 열만 남아 있다) */
   skills: Record<string, number>;
   active: boolean;
   hiredAt: string;
@@ -189,7 +189,7 @@ export interface Settings {
   dayStart: string;
   nightStart: string;
   weights: { samePost: number; sameProduct: number; sameFactory: number; roleMatch: number; recentSub: number };
-  /** 숙련도 0~3 단계별 예상 가동률(%) */
+  /** 자리 경험 단계 0~3 별 배치 점수(%) */
   skillRates: number[];
   /** 교대 주기. D = 주간, N = 야간, O = 휴무. 한 글자가 하루 */
   cyclePattern: string;

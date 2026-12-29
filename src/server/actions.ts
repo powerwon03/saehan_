@@ -51,9 +51,6 @@ function personFields(s: State, a: A, base?: Person): Omit<Person, 'id'> {
   const factoryId = factoryOf(s, a.factoryId);
   const fixedPostId = str(a.fixedPostId) || null;
   if (fixedPostId && I.post.get(fixedPostId)?.factoryId !== factoryId) throw new FlowError('지정 자리는 같은 공장의 자리여야 합니다.');
-  const skills: Record<string, number> = {};
-  const rawSkills = (a.skills && typeof a.skills === 'object' ? a.skills : base?.skills ?? {}) as Record<string, unknown>;
-  for (const [k, v] of Object.entries(rawSkills)) if (I.post.has(k)) skills[k] = int(v, 0, 3);
   const hiredAt = isDate(a.hiredAt) ? a.hiredAt : base?.hiredAt ?? '';
   return {
     empNo, name,
@@ -68,7 +65,7 @@ function personFields(s: State, a: A, base?: Person): Omit<Person, 'id'> {
     lastPostId: base?.lastPostId ?? null,
     experience: base?.experience ?? {},
     productExperience: base?.productExperience ?? {},
-    skills,
+    skills: base?.skills ?? {},
     active: base?.active ?? true,
     hiredAt,
     leftAt: base?.leftAt ?? null,
@@ -112,17 +109,9 @@ const normDate = (v: string) => {
 };
 const CREW_IN: Record<string, Crew> = { A: 'A', B: 'B', C: 'C', A조: 'A', B조: 'B', C조: 'C', 주간: 'DAY', 주간조: 'DAY', DAY: 'DAY' };
 const LANG_IN: Record<string, Lang> = { 한국어: 'ko', 영어: 'en', 몽골어: 'mn', 베트남어: 'vi', 네팔어: 'ne', ko: 'ko', en: 'en', mn: 'mn', vi: 'vi', ne: 'ne' };
-const SKILL_WORDS: Record<string, number> = { 없음: 0, '-': 0, 초급: 1, 보조: 1, 중급: 2, 단독: 2, 숙련: 3, 지도: 3 };
-/** 숙련도 칸: 0~3 또는 없음·초급·중급·숙련. 빈칸은 바꾸지 않는다 */
-function skillIn(v: string): number | undefined {
-  if (!v) return undefined;
-  if (/^[0-3]$/.test(v)) return Number(v);
-  const k = Object.keys(SKILL_WORDS).find((w) => v.includes(w));
-  return k === undefined ? undefined : SKILL_WORDS[k];
-}
 const GENDER_IN: Record<string, Gender> = { 남: 'M', 여: 'F', M: 'M', F: 'F', 남자: 'M', 여자: 'F' };
 
-/** 직원 명단: 사번 기준 등록·수정. 퇴사일이 있으면 퇴사 처리. 라인 코드 열 = 숙련도(0~3) */
+/** 직원 명단: 사번 기준 등록·수정. 퇴사일이 있으면 퇴사 처리 */
 function importPeople(s: State, rows: A[], today: string) {
   let created = 0, updated = 0;
   const errors: string[] = [];
@@ -140,12 +129,6 @@ function importPeople(s: State, rows: A[], today: string) {
       const fixedCode = pickCol(row, '지정자리');
       const fixed = fixedCode ? posts.find((p) => p.code === fixedCode) : undefined;
       if (fixedCode && !fixed) throw new FlowError(`지정자리를 알 수 없습니다: ${fixedCode}`);
-      const skills: Record<string, number> = { ...(cur?.skills ?? {}) };
-      for (const p of posts) {
-        const v = pickCol(row, p.code);
-        const lv = skillIn(v);
-        if (lv !== undefined) skills[p.id] = lv;
-      }
       const crewIn = pickCol(row, '조');
       const p = savePerson(s, {
         id: cur?.id, empNo, name: name || cur?.name,
@@ -158,7 +141,6 @@ function importPeople(s: State, rows: A[], today: string) {
         lang: LANG_IN[pickCol(row, '언어')] ?? cur?.lang,
         hiredAt: normDate(pickCol(row, '입사일')) || cur?.hiredAt,
         fixedPostId: fixedCode ? fixed!.id : cur?.fixedPostId,
-        skills,
       }, today);
       const left = normDate(pickCol(row, '퇴사일'));
       if (left) { p.active = false; p.leftAt = left; }
@@ -592,12 +574,6 @@ function runAdmin(s: State, now: number, a: A): unknown {
     case 'personDelete':
       deletePerson(s, str(a.id));
       return;
-    case 'skillSet': {
-      const p = s.people.find((x) => x.id === a.personId);
-      if (!p || !ix(s).post.has(str(a.postId))) throw new FlowError('대상을 확인하세요.');
-      p.skills = { ...p.skills, [str(a.postId)]: int(a.level, 0, 3) };
-      return;
-    }
     case 'importPeople':
       return importPeople(s, (Array.isArray(a.rows) ? a.rows : []) as A[], today);
     case 'importPlan':

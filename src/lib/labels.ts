@@ -17,7 +17,7 @@ export const OUT_JOB: Record<'M' | 'F', string> = { M: '운반&박스(남)', F: 
 export const LINE_ROLE = '검사원';
 export const ROLES = [LINE_ROLE, '운반', 'OP', 'BOX', '반장', '설비관리', '생산관리'];
 export const FLAG_LABEL: Record<string, string> = {
-  'no-exp': '이 자리 경험 없음', 'low-skill': '숙련도 낮음', role: '역할이 다름', gender: '성별 조건이 다름', hours: '주 최대 근로시간 넘음',
+  'no-exp': '이 자리 경험 없음', 'low-skill': '이 자리 경험 적음', role: '역할이 다름', gender: '성별 조건이 다름', hours: '주 최대 근로시간 넘음',
 };
 /** 부서 안의 구분: M = BOX&운반(남), W = 품질검사(여), F = 반장 · OP 등 고정 인원 */
 export const GROUP_LABEL: Record<'M' | 'W' | 'F', string> = { M: 'BOX&운반', W: '품질검사', F: '반장 · OP' };
@@ -26,8 +26,5 @@ export const GROUP_GENDER: Record<'M' | 'W' | 'F', string> = { M: '남', W: '여
 export const LEAVE_KINDS = ['병원', '경조사', '개인 사정', '기타'] as const;
 export const EXCUSED_LEAVE = ['병원', '경조사'];
 export const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
-/** 숙련도 0~3 */
-export const SKILL_NAME = ['없음', '보조 필요', '단독 가능', '숙련 · 지도 가능'];
-export const SKILL_SHORT = ['-', '초급', '중급', '숙련'];
 /** 11/22 */
 export const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;

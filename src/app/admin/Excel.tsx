@@ -79,10 +79,9 @@ export default function Excel({ act, say }: TabProps) {
     const wb = XLSX.utils.book_new();
     if (kind === 'people') {
       const m = await get('/api/admin/master');
-      const codes = [...new Set<string>(m.posts.filter((p: Any) => !p.unmanned && p.active).map((p: Any) => p.code))];
       const rows = [
-        [...PEOPLE_COLS, ...codes],
-        ['240901', '홍길순', '협력사', 'A', '검사원', '여', '010-1234-5678', m.factories[0]?.name ?? '1공장', '한국어', m.today, '', '', ...codes.map((_, i) => (i === 0 ? '숙련' : i === 1 ? '초급' : ''))],
+        [...PEOPLE_COLS],
+        ['240901', '홍길순', '협력사', 'A', '검사원', '여', '010-1234-5678', m.factories[0]?.name ?? '1공장', '한국어', m.today, '', ''],
       ];
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), '명단');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
@@ -90,7 +89,6 @@ export default function Excel({ act, say }: TabProps) {
         ['사번', '같은 사번이 있으면 고치고, 없으면 새로 등록합니다'],
         ['조', 'A / B / C / 주간'],
         ['퇴사일', '날짜를 적으면 그날부터 퇴사 처리합니다 (기록은 남습니다)'],
-        ['라인·직책 코드 (L-1, OP …)', '숙련도: 0~3 또는 없음 · 초급 · 중급 · 숙련. 빈칸은 바꾸지 않습니다'],
       ]), '안내');
       XLSX.writeFile(wb, '직원명단_양식.xlsx');
     } else {

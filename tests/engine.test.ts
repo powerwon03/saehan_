@@ -129,7 +129,7 @@ describe('근무할 수 있는지 판단', () => {
   });
 });
 
-describe('숙련도', () => {
+describe('자리 경험(숙련도를 따로 적지 않고 근무 이력으로 본다)', () => {
   const s = seedDemo();
   const post = s.posts.find((p) => p.id === 'f1-L1')!;
   const p = s.people.find((x) => x.role === '검사원' && x.factoryId === 'f1')!;
@@ -137,15 +137,17 @@ describe('숙련도', () => {
   it('근무 이력 0회 → 0, 1회 이상 → 1, 10회 이상 → 2, 30회 이상 → 3', () => {
     for (const [n, want] of [[0, 0], [1, 1], [9, 1], [10, 2], [29, 2], [30, 3]] as const) {
       p.experience = { [post.id]: n };
-      p.skills = {};
       expect(skillOf(s, p, post)).toBe(want);
     }
   });
 
-  it('관리자가 직접 고친 값이 우선', () => {
+  it('예전에 손으로 적어 둔 숙련도는 보지 않는다', () => {
     p.experience = { [post.id]: 40 };
     p.skills = { [post.id]: 1 };
-    expect(skillOf(s, p, post)).toBe(1);
+    expect(skillOf(s, p, post)).toBe(3);
+    p.experience = {};
+    p.skills = { [post.id]: 3 };
+    expect(skillOf(s, p, post)).toBe(0);
   });
 
   it('고정 자리: 지정된 사람 3, 같은 역할 2, 그 외 0', () => {
@@ -154,7 +156,6 @@ describe('숙련도', () => {
     const named = s.people.find((x) => x.fixedPostId === 'f1-EQ')!;
     const same = s.people.find((x) => x.factoryId === 'f1' && x.role === '운반')!;
     const other = s.people.find((x) => x.factoryId === 'f1' && x.role === '반장')!;
-    for (const x of [named, same, other]) x.skills = {};
     expect(skillOf(s, named, eq)).toBe(3);
     expect(skillOf(s, same, carry)).toBe(2);
     expect(skillOf(s, other, carry)).toBe(0);

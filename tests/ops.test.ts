@@ -1,4 +1,4 @@
-// 현장 운영 방식 반영: 결원 충원 순서(이번 달 근무일수), 제품 → 숙련도 배정, 아웃소싱 인원 요청, 주 단위 생산계획
+// 현장 운영 방식 반영: 결원 충원 순서(이번 달 근무일수), 제품 → 자리 경험 배정, 아웃소싱 인원 요청, 주 단위 생산계획
 import { describe, expect, it } from 'vitest';
 import { addDays, dow, planWeekOf, planWeekShifts, seoulMs } from '@/lib/dates';
 import { effectivePlan, isOut, ix, monthWorkDays, needs, personName, recommend, scheduledShift, score } from '@/lib/engine';
@@ -53,18 +53,18 @@ describe('결원 충원 순서', () => {
   });
 });
 
-describe('라인 배정은 생산 제품 → 숙련도 순', () => {
-  it('그 제품을 해 본 사람이 숙련도만 높은 사람보다 앞선다', () => {
+describe('라인 배정은 생산 제품 → 자리 경험 순', () => {
+  it('그 제품을 해 본 사람이 그 라인에 많이 서 본 사람보다 앞선다', () => {
     const s = seedDemo();
     const row = needs(s, 'f1', D, 'day').find((r) => r.post.id === 'f1-L4')!;
     expect(row.productId).toBeTruthy();
     const [a, b] = s.people.filter((p) => p.factoryId === 'f1' && p.crew === 'A' && p.role === '검사원');
     for (const p of [a, b]) { p.experience = {}; p.productExperience = {}; p.lastPostId = null; }
-    a.skills = { 'f1-L4': 1 };
+    a.experience = { 'f1-L4': 1 };
     a.productExperience = { [row.productId!]: 3 };
-    b.skills = { 'f1-L4': 3 };
+    b.experience = { 'f1-L4': 30 };
     expect(score(s, a, row, D, false)).toBeGreaterThan(score(s, b, row, D, false));
-    // 제품 경험이 같으면 숙련도가 높은 사람
+    // 제품 경험이 같으면 그 라인에 많이 서 본 사람
     b.productExperience = { [row.productId!]: 3 };
     expect(score(s, b, row, D, false)).toBeGreaterThan(score(s, a, row, D, false));
   });
