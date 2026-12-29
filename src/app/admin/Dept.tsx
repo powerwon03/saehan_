@@ -273,7 +273,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
 
   return (
     <div className="popover" onClick={onClose}>
-      <div className="card" style={{ width: 'min(540px, calc(100vw - 32px))', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+      <div className="card fit" style={{ width: 'min(540px, calc(100vw - 32px))' }} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 4 }}>{p.name}</h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
@@ -286,7 +286,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
           <>
             <div className="dlg-label">다른 사람으로 바꾸기</div>
             <input className="hr-search" style={{ width: '100%', marginBottom: 6 }} placeholder="이름 찾기" value={find} onChange={(e) => setFind(e.target.value)} aria-label="바꿀 사람 이름 찾기" />
-            <div className="recs" style={{ maxHeight: '36vh', overflowY: 'auto' }}>
+            <div className="recs fit-scroll">
               {list.map((o) => (
                 <div key={o.personId} className="rec" style={{ gridTemplateColumns: '1fr auto' }}>
                   <div className="rec-main">

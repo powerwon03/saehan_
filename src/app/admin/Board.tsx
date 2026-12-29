@@ -284,12 +284,12 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
     const list = [...roster.filter((p) => p.group === row.group), ...roster.filter((p) => p.group !== row.group)];
     return (
       <div className="popover" onClick={onClose}>
-        <div className="card" onClick={(e) => e.stopPropagation()}>
+        <div className="card fit" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
           <h3 style={{ marginBottom: 12 }}>{lineName(row)} · 빈자리 {when}</h3>
           <div className="dlg-label">명단에서 넣을 사람 고르기</div>
           {list.length ? (
-            <div className="pick-people">
+            <div className="pick-people fit-scroll">
               {list.map((p) => (
                 <button key={p.personId} className={`slot ${p.out ? 'out' : p.tag ? 'sub' : ''}`} onClick={() => run({ type: 'toLine', ...key, postId: row.postId, personId: p.personId })}>
                   {p.name}{TAG[p.tag] && <span className="slot-tag">{TAG[p.tag]}</span>}
@@ -309,11 +309,11 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
   const out = !!who.out;
   return (
     <div className="popover" onClick={onClose}>
-      <div className="card" onClick={(e) => e.stopPropagation()}>
+      <div className="card fit" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 12 }}>{who.name} {a ? `· ${lineName(pick.row)}` : '· 라인 미정'} {when}</h3>
         <div className="dlg-label">{a ? '다른 라인으로 옮기기' : '어느 라인에 넣을까요?'}</div>
-        <div className="line-grid">
+        <div className="line-grid fit-scroll">
           {lines.filter((r) => r.postId !== pick.row?.postId).map((r) => (
             <button key={r.postId} className={`btn btn-sm ${r.vacancies > 0 ? 'btn-primary' : ''}`} onClick={() => run({ type: 'toLine', ...key, postId: r.postId, personId: who.personId })}>
               <span>{lineName(r)}</span><span className="line-count">{r.assigned.length}/{r.need}</span>

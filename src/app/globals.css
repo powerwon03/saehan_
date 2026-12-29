@@ -371,3 +371,20 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 /* 창 오른쪽 위 닫기(X): 내용이 길어 스크롤해도 위에 붙어 있다 */
 .dlg-x{position:sticky;top:0;float:right;z-index:2;width:36px;height:36px;margin:-6px -6px 0 10px;border:0;border-radius:8px;background:var(--surface);color:var(--text-2);font-size:24px;line-height:1;cursor:pointer}
 .dlg-x:hover{background:var(--surface-2);color:var(--navy)}
+/* 이름을 눌렀을 때 뜨는 창: 창은 한 화면 안에 들어오고, 사람 · 라인 목록만 안에서 스크롤된다 */
+.popover .card.fit{display:flex;flex-direction:column;position:relative;overflow:hidden;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+.popover .card.fit>*{flex:0 0 auto}
+.popover .card.fit>.fit-scroll{flex:0 1 auto;min-height:84px;max-height:none;overflow-y:auto;align-content:start}
+.popover .card.fit>.dlg-x{position:absolute;top:12px;right:12px;float:none;margin:0}
+.popover .card.fit>h3{padding-right:40px}
+/* 화면이 아주 낮을 때(가로로 눕힌 폰 등)만 창 전체가 스크롤된다 */
+@media (max-height:480px){.popover .card.fit{overflow-y:auto}}
+/* 그 창 안의 사람 줄은 작게: 목록에 한 번에 더 많이 보인다 */
+.popover .card.fit{padding:20px 22px}
+.popover .card.fit .recs{gap:6px}
+.popover .card.fit .rec{padding:7px 12px;gap:10px;border-radius:10px}
+.popover .card.fit .rec-name{font-size:15px;gap:6px}
+.popover .card.fit .rec-name .badge{font-size:12px;padding:1px 7px}
+.popover .card.fit .rec-why{font-size:12px;margin-top:1px}
+.popover .card.fit .rec .btn-sm{min-height:34px;padding:0 12px;font-size:13px}
+.popover .card.fit .exc-grid{grid-template-columns:repeat(4,1fr)}
