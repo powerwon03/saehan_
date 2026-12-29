@@ -207,6 +207,11 @@ export interface Settings {
   blockOverHours: boolean;
   /** 그 교대에만 쓰는 필요 인원. `날짜|교대|자리id` → 인원. 자리id 가 `grp:공장:구분` 이면 부서 단위 */
   needOverrides: Record<string, number>;
+  /**
+   * 부서 · 구분의 정원(한 교대에 서는 인원). `공장id|구분` → 인원. 실제 「교대 근무표」 양식의 조별 자리 수와 같다.
+   * 정해 두면 「배치」 화면과 아웃소싱 예상의 필요 인원이 이 값이 된다. 없으면 라인·자리 필요 인원의 합계를 쓴다.
+   */
+  groupQuota?: Record<string, number>;
   /** 어려운 라인: 같은 사람이 계속 서지 않게 돌아가며 배정한다 */
   hardPosts: string[];
   /** 쉬는 날 「나올 수 있어요」 표시. 날짜 → 사람 id 목록 */

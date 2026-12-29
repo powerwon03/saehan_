@@ -58,6 +58,33 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     expect(groupNeed(s, 'f1', D, 'day', 'W')).toBe(base);
   });
 
+  it('부서 정원을 정해 두면 날마다 그 숫자가 필요 인원이 되고, 그 교대에만 바꾼 값이 먼저다', () => {
+    const s = seedDemo();
+    const base = groupNeed(s, 'f1', D, 'day', 'W');
+    adminAction(s, NOW, { type: 'groupQuota', factoryId: 'f1', group: 'W', need: base + 4 });
+    for (const date of [D, addDays(D, 1), addDays(D, 30)]) {
+      expect(groupNeed(s, 'f1', date, 'day', 'W')).toBe(base + 4);
+      expect(groupNeed(s, 'f1', date, 'night', 'W')).toBe(base + 4);
+    }
+    expect(groupNeed(s, 'f2', D, 'day', 'W')).toBe(groupNeed(seedDemo(), 'f2', D, 'day', 'W')); // 다른 부서는 그대로
+    expect(groupNeed(s, 'f1', D, 'day', 'M')).toBe(groupNeed(seedDemo(), 'f1', D, 'day', 'M')); // 다른 구분도 그대로
+    // 라인별 필요 인원(반장의 라인 배치)은 정원과 따로다
+    expect(needs(s, 'f1', D, 'day').map((r) => r.need)).toEqual(needs(seedDemo(), 'f1', D, 'day').map((r) => r.need));
+    let g = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
+    expect(g).toMatchObject({ need: base + 4, base: base + 4, quota: true, overridden: false });
+    // 그 교대에만 바꾼 값이 정원보다 먼저다
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: 1 });
+    g = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
+    expect(g).toMatchObject({ need: 1, base: base + 4, quota: true, overridden: true });
+    expect(groupNeed(s, 'f1', addDays(D, 1), 'day', 'W')).toBe(base + 4);
+    // 0명도 정원이다. 비우면 라인 합계로 돌아간다
+    adminAction(s, NOW, { type: 'groupQuota', factoryId: 'f1', group: 'F', need: 0 });
+    expect(groupNeed(s, 'f1', addDays(D, 1), 'day', 'F')).toBe(0);
+    adminAction(s, NOW, { type: 'groupQuota', factoryId: 'f1', group: 'W', need: '' });
+    expect(groupNeed(s, 'f1', addDays(D, 1), 'day', 'W')).toBe(groupNeed(seedDemo(), 'f1', addDays(D, 1), 'day', 'W'));
+    expect(() => adminAction(s, NOW, { type: 'groupQuota', factoryId: 'nope', group: 'W', need: 3 })).toThrow();
+  });
+
   it('결근: 부서에 여유가 있으면 기록만, 모자라면 그 부서 · 구분에 사람이 필요하다고 뜬다', () => {
     const s = seedDemo();
     const m = groupMembers(s, 'f1', D, 'day', 'W');

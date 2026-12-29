@@ -4,7 +4,9 @@
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
-import { LINE_ROLE, ROLES } from '@/lib/labels';
+import { GROUP_GENDER, GROUP_LABEL, LINE_ROLE, ROLES } from '@/lib/labels';
+
+const GROUPS = ['M', 'W', 'F'] as const;
 
 export default function Master({ act, refresh, say, me }: TabProps) {
   const [d, setD] = useState<Any>(null);
@@ -87,6 +89,37 @@ export default function Master({ act, refresh, say, me }: TabProps) {
           </div>
         </div>
       </div>
+
+      <h2 style={{ fontSize: 17, margin: '24px 0 6px' }}>부서별 정원 <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>한 교대에 서는 인원 · 「교대 근무표」 양식의 조별 자리 수</span></h2>
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 10px' }}>
+        적어 두면 「배치」 화면과 아웃소싱 예상의 필요 인원이 이 숫자가 됩니다. 비워 두면 라인별 필요 인원의 합계를 씁니다.
+      </p>
+      <table className="grid" style={{ maxWidth: 560 }}>
+        <thead><tr><th>부서</th>{GROUPS.map((g) => <th key={g}>{GROUP_GENDER[g] ? `${GROUP_GENDER[g]} ` : ''}{GROUP_LABEL[g]}</th>)}<th>계</th></tr></thead>
+        <tbody>
+          {d.factories.map((f: Any) => {
+            const q = (g: string): number | undefined => d.settings.groupQuota?.[`${f.id}|${g}`];
+            const all = GROUPS.map(q);
+            return (
+              <tr key={f.id}>
+                <td><strong>{f.name}</strong></td>
+                {GROUPS.map((g) => (
+                  <td key={`${g}-${q(g) ?? ''}`}>
+                    <input type="number" min={0} max={99} defaultValue={q(g) ?? ''} placeholder="라인 합계" aria-label={`${f.name} ${GROUP_LABEL[g]} 정원`}
+                      style={{ width: 90, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)' }}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v === String(q(g) ?? '')) return;
+                        void act({ type: 'groupQuota', factoryId: f.id, group: g, need: v === '' ? null : Number(v) }, '정원을 저장했습니다.');
+                      }} />
+                  </td>
+                ))}
+                <td>{all.every((x) => x !== undefined) ? `${all.reduce((n: number, x) => n + (x ?? 0), 0)}명` : '-'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
 
       {!me.session.demo && (
         <>

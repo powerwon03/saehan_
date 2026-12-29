@@ -169,7 +169,8 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                 </td>
                 <td className="c-need">{g.count}</td>
                 <td className="c-need">
-                  <span className="need-step" title={g.overridden ? `이 교대에만 정한 값입니다(라인 기준 합계 ${g.base}명)` : '라인별 필요 인원의 합계입니다. 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.'}>
+                  <span className="need-step" title={g.overridden ? `이 교대에만 정한 값입니다(${g.quota ? '정원' : '라인 기준 합계'} ${g.base}명)`
+                    : g.quota ? '정원입니다(관리 → 제품 · 라인에서 바꿉니다). 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.' : '라인별 필요 인원의 합계입니다. 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.'}>
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 줄이기`} disabled={g.need <= 0}
                       onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: g.need - 1 })}>−</button>
                     <span style={{ color: g.overridden ? 'var(--navy-2)' : undefined }}>{g.need}</span>

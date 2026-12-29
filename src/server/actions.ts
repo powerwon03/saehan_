@@ -425,6 +425,14 @@ function runAdmin(s: State, now: number, a: A): unknown {
       s.settings.needOverrides = next;
       return;
     }
+    // 부서 · 구분의 정원(한 교대 기준). 비우면 라인·자리 합계로 돌아간다
+    case 'groupQuota': {
+      const key = `${factoryOf(s, a.factoryId)}|${groupOf(a.group)}`;
+      const next = { ...(s.settings.groupQuota ?? {}) };
+      if (a.need === null || a.need === undefined || a.need === '') delete next[key]; else next[key] = int(a.need, 0, 99);
+      s.settings.groupQuota = next;
+      return;
+    }
     case 'giveRest':
       giveRest(s, { personId: str(a.personId), date: dateOf(a.date), shift: shiftOf(a.shift) }, now);
       return;

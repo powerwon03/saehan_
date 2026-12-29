@@ -205,10 +205,15 @@ export function needs(s: State, factoryId: string, date: string, shift: Shift): 
   return rows.sort((a, b) => a.post.sort - b.post.sort);
 }
 
-/** 부서 · 구분의 필요 인원: 관리자가 그 교대에 직접 정한 값, 없으면 그 구분에 드는 라인·자리의 합 */
+/** 부서 · 구분의 정원(한 교대 기준). 정해 두지 않았으면 undefined */
+export const groupQuota = (s: State, factoryId: string, group: Group): number | undefined => s.settings.groupQuota?.[`${factoryId}|${group}`];
+
+/** 부서 · 구분의 필요 인원: 관리자가 그 교대에 직접 정한 값 → 정원 → 그 구분에 드는 라인·자리의 합 */
 export function groupNeed(s: State, factoryId: string, date: string, shift: Shift, group: Group): number {
   const over = needOverride(s, date, shift, grpId(factoryId, group));
   if (over !== undefined) return over;
+  const quota = groupQuota(s, factoryId, group);
+  if (quota !== undefined) return quota;
   return needs(s, factoryId, date, shift).filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0);
 }
 

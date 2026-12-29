@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -409,7 +409,9 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
       });
       return {
         group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
-        need, base: rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
+        // base = 그 교대에 따로 정하지 않았을 때의 값(정원이 있으면 정원, 없으면 라인 합계)
+        need, base: groupQuota(s, f.id, group) ?? rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
+        quota: groupQuota(s, f.id, group) !== undefined,
         overridden: needOverride(s, date, shift, grpId(f.id, group)) !== undefined,
         count: people.length, diff: people.length - need, people,
         absent: mine.filter((a) => a.kind !== 'short').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
