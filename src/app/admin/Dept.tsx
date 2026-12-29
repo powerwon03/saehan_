@@ -4,7 +4,7 @@
 //  · 교대마다 「자동 배치」를 눌러야 사람이 부서별로 들어간다(누르기 전에는 비어 있고, 반장도 시작할 수 없다)
 //  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치) → 그래도 없으면 아웃소싱 업체에 인원수 요청
 //  · 인원이 남으면: 이번 달에 많이 일한 사람부터 휴무 부여
-//  · 자동 배치 뒤 고치기: 이름을 누르면 옮기기 · 빼기 · 결근 등록, 「+ 넣기」를 누르면 그 부서에 사람을 넣는다
+//  · 자동 배치 뒤 고치기: 이름을 누르면 바꿀 수 있는 다른 사람이 뜬다(고르면 그 사람으로 바뀐다). 옮기기 · 빼기 · 결근 등록도 같은 창에서
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
 import type { TabProps } from './page';
@@ -143,7 +143,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
         {d.placed
-          ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 다른 부서로 옮기기 · 빼기 · 결근 등록, 「+ 넣기」를 누르면 그 부서에 사람을 넣습니다. 어느 라인에 설지는 반장이 정합니다.'
+          ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다. 어느 라인에 설지는 반장이 정합니다.'
           : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다. 그 뒤에 반장이 라인을 정할 수 있습니다.'}
       </p>
 
@@ -169,7 +169,6 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                       {p.name}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
                     </button>
                   ))}
-                  {d.placed && <button className="slot add" onClick={() => setDlg({ kind: 'add', dep, g })} aria-label={`${dep.name} ${g.label}에 사람 넣기`}>+ 넣기</button>}
                   {!d.placed && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>나올 사람 {g.expected}명</span>}
                   {g.absent.map((a: Any) => (
                     <span key={a.id} className="slot gone" title={`${KIND_LABEL[a.kind as 'absent']} · 눌러서 취소`}
@@ -230,26 +229,51 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
         </div>
       )}
 
-      {dlg?.kind === 'person' && <PersonDialog d={d} dlg={dlg} act={act} onClose={() => setDlg(null)} />}
+      {dlg?.kind === 'person' && <PersonDialog d={d} dlg={dlg} act={act} say={say} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'fill' && <FillDialog d={d} dlg={dlg} act={act} say={say} minsLeft={minsLeft} onClose={() => setDlg(null)} />}
-      {dlg?.kind === 'add' && <AddDialog d={d} dlg={dlg} act={act} say={say} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'rest' && <RestDialog d={d} dlg={dlg} act={act} onClose={() => setDlg(null)} />}
     </div>
   );
 }
 
-/** 이름을 눌렀을 때: 다른 부서로 옮기기 · 빼기 · 결근 등 등록 */
-function PersonDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps['act']; onClose: () => void }) {
+/** 이름을 눌렀을 때: 바꿀 수 있는 다른 사람 목록(고르면 그 사람으로 바뀐다) · 옮기기 · 빼기 · 결근 등 등록 */
+function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: TabProps['act']; say: TabProps['say']; onClose: () => void }) {
   const { dep, g, p } = dlg;
   const [to, setTo] = useState('');
+  const [recs, setRecs] = useState<Any[] | null>(null);
+  const [find, setFind] = useState('');
   const base = { date: d.date, shift: d.shift };
-  const run = async (body: Any) => { if (await act(body)) onClose(); };
+  const run = async (body: Any, ok?: string) => { if (await act(body, ok)) onClose(); };
   const targets = d.depts.flatMap((x: Any) => x.groups.filter((y: Any) => !(x.factoryId === dep.factoryId && y.group === g.group) && (y.group !== 'W' || p.gender !== 'M'))
     .map((y: Any) => ({ value: `${x.factoryId}|${y.group}`, label: `${x.name} · ${y.gender ? `${y.gender} ` : ''}${y.label}${y.diff < 0 ? ` (${-y.diff}명 부족)` : ''}` })));
 
+  // 쉬는 사람 후보(이번 달 근무일수 적은 순 등 추천 순서 그대로)
+  useEffect(() => {
+    if (p.out) return;
+    get(`/api/admin/slot?${qs({ factory: dep.factoryId, date: d.date, shift: d.shift, post: `grp:${dep.factoryId}:${g.group}` })}`)
+      .then((r) => setRecs(r.candidates))
+      .catch((e) => { setRecs([]); say(e.message, true); });
+  }, [p.out, dep.factoryId, d.date, d.shift, g.group, say]);
+
+  // 같은 교대에 다른 부서 · 구분에 나와 있는 사람(사람이 남는 곳을 먼저). 남자는 품질검사로 가지 않는다
+  const here = d.depts.flatMap((x: Any) => x.groups
+    .filter((y: Any) => !(x.factoryId === dep.factoryId && y.group === g.group) && (y.group !== 'W' || p.gender !== 'M'))
+    .flatMap((y: Any) => y.people.filter((o: Any) => !o.out && (g.group !== 'W' || o.gender !== 'M')).map((o: Any) => ({
+      personId: o.personId, name: o.name, kind: 'move', spare: y.diff > 0,
+      info: [`지금 ${x.name} · ${y.label}`, y.diff > 0 ? `${y.diff}명 여유` : y.diff < 0 ? `${-y.diff}명 부족` : '', o.line && `라인 ${o.line}`].filter(Boolean).join(' · '),
+    }))))
+    .sort((a: Any, b: Any) => Number(b.spare) - Number(a.spare) || a.name.localeCompare(b.name, 'ko'));
+  const seen = new Set<string>([...here.map((o: Any) => o.personId), ...g.people.map((o: Any) => o.personId)]);
+  const off = (recs ?? []).filter((c) => !seen.has(c.personId)).map((c) => ({
+    personId: c.personId, name: c.name, kind: 'off', spare: false,
+    info: [c.company, CREW_SHORT[c.crew as 'A'] ? `${CREW_SHORT[c.crew as 'A']}조` : '', `이번 달 ${c.monthDays}일 근무`, c.avail && '출근 가능 표시', c.phone && `☎ ${c.phone}`].filter(Boolean).join(' · '),
+  }));
+  const q = find.trim();
+  const list = [...here, ...off].filter((o) => !q || o.name.includes(q));
+
   return (
     <div className="popover" onClick={onClose}>
-      <div className="card" onClick={(e) => e.stopPropagation()}>
+      <div className="card" style={{ width: 'min(540px, calc(100vw - 32px))', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ marginBottom: 4 }}>{p.name}</h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
           {dep.name} · {g.label} · {md(d.date)} {d.shift === 'day' ? '주간' : '야간'}
@@ -259,30 +283,48 @@ function PersonDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProp
           <p className="muted" style={{ fontSize: 14, margin: '0 0 8px' }}>아웃소싱 업체에 요청한 인원입니다. 필요 없어지면 빼 주세요(업체에도 알려야 합니다).</p>
         ) : (
           <>
-            <div className="dlg-label">다른 부서로 옮기기</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <select value={to} onChange={(e) => setTo(e.target.value)} style={{ flex: 1, padding: 8, borderRadius: 8 }} aria-label="옮길 부서">
-                <option value="">부서 선택…</option>
-                {targets.map((x: Any) => <option key={x.value} value={x.value}>{x.label}</option>)}
-              </select>
-              <button className="btn btn-primary" disabled={!to} onClick={() => {
-                const [factoryId, group] = to.split('|');
-                void run({ type: 'placeGroup', factoryId, group, personId: p.personId, ...base });
-              }}>옮기기</button>
+            <div className="dlg-label">다른 사람으로 바꾸기</div>
+            <input className="hr-search" style={{ width: '100%', marginBottom: 6 }} placeholder="이름 찾기" value={find} onChange={(e) => setFind(e.target.value)} aria-label="바꿀 사람 이름 찾기" />
+            <div className="recs" style={{ maxHeight: '36vh', overflowY: 'auto' }}>
+              {list.map((o) => (
+                <div key={o.personId} className="rec" style={{ gridTemplateColumns: '1fr auto' }}>
+                  <div className="rec-main">
+                    <div className="rec-name">
+                      <strong>{o.name}</strong>
+                      <span className={`badge rec-kind ${o.kind === 'move' ? 'standby' : 'off'}`}>{o.kind === 'move' ? '다른 부서' : '휴무'}</span>
+                    </div>
+                    <div className="rec-why">{o.info}</div>
+                  </div>
+                  <div className="rec-act">
+                    <button className="btn btn-sm btn-primary" onClick={() => run({ type: 'swapPerson', ...base, personId: p.personId, withId: o.personId },
+                      o.kind === 'move' ? `${p.name} 님과 ${o.name} 님의 부서를 맞바꿨습니다.` : `${o.name} 님이 대신 나옵니다.`)}>이 사람으로</button>
+                  </div>
+                </div>
+              ))}
+              {!list.length && <div className="muted rec-empty">{recs === null ? '불러오는 중…' : '바꿀 수 있는 사람이 없습니다.'}</div>}
             </div>
-            <div className="dlg-label" style={{ marginTop: 14 }}>이 교대에서 빼기</div>
-            {p.tag && p.assignmentId ? (
-              <button className="btn" style={{ width: '100%' }} onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>
-                {p.tag === 'sub' ? '빼기 (원래 쉬는 날로 되돌리기)' : '빼기 (원래 부서로 돌려보내기)'}
-              </button>
-            ) : (
-              <button className="btn" style={{ width: '100%' }} onClick={() => run({ type: 'giveRest', personId: p.personId, ...base })}>빼기 (오늘은 쉬게 하기 · 휴무 부여)</button>
-            )}
+            <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
+              「다른 부서」 사람을 고르면 두 사람의 부서를 맞바꿉니다. 「휴무」인 사람을 고르면 그 사람이 대신 나오고 {p.name} 님은 {p.tag ? '원래대로 돌아갑니다' : '오늘 쉽니다'}(본인 확인 후).
+            </p>
             <div className="dlg-label" style={{ marginTop: 14 }}>못 나오는 경우</div>
             <div className="exc-grid">
               {EXCEPTIONS.map(([kind, label]) => (
                 <button key={kind} className="btn btn-danger" onClick={() => run({ type: 'absence', personId: p.personId, ...base, kind })}>{label}</button>
               ))}
+            </div>
+            <div className="dlg-label" style={{ marginTop: 14 }}>바꾸지 않고 옮기거나 빼기</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <select value={to} onChange={(e) => setTo(e.target.value)} style={{ flex: '1 1 200px', padding: 8, borderRadius: 8 }} aria-label="옮길 부서">
+                <option value="">다른 부서로 옮기기…</option>
+                {targets.map((x: Any) => <option key={x.value} value={x.value}>{x.label}</option>)}
+              </select>
+              <button className="btn" disabled={!to} onClick={() => {
+                const [factoryId, group] = to.split('|');
+                void run({ type: 'placeGroup', factoryId, group, personId: p.personId, ...base });
+              }}>옮기기</button>
+              {p.tag && p.assignmentId
+                ? <button className="btn" onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>{p.tag === 'sub' ? '빼기' : '원래 부서로'}</button>
+                : <button className="btn" onClick={() => run({ type: 'giveRest', personId: p.personId, ...base })}>빼기 (휴무 부여)</button>}
             </div>
           </>
         )}
@@ -290,69 +332,6 @@ function PersonDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProp
           {p.assignmentId && p.out && (
             <button className="btn danger-text" style={{ marginRight: 'auto' }} onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>요청 취소 (빼기)</button>
           )}
-          <button className="btn" onClick={onClose}>닫기</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** 「+ 넣기」: 그 부서 · 구분에 사람을 직접 넣는다. 같은 교대의 다른 부서 사람(옮겨 오기)과 쉬는 사람(대체 근무) 가운데 고른다 */
-function AddDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: TabProps['act']; say: TabProps['say']; onClose: () => void }) {
-  const { dep, g } = dlg;
-  const [recs, setRecs] = useState<Any[] | null>(null);
-  const [find, setFind] = useState('');
-  const slot = { factoryId: dep.factoryId, date: d.date, shift: d.shift, group: g.group };
-
-  useEffect(() => {
-    get(`/api/admin/slot?${qs({ factory: dep.factoryId, date: d.date, shift: d.shift, post: `grp:${dep.factoryId}:${g.group}` })}`)
-      .then((r) => setRecs(r.candidates))
-      .catch((e) => { setRecs([]); say(e.message, true); });
-  }, [dep.factoryId, d.date, d.shift, g.group, say]);
-
-  // 같은 교대에 다른 부서 · 구분에 나와 있는 사람(사람이 남는 곳을 먼저 보여 준다)
-  const here = d.depts.flatMap((x: Any) => x.groups
-    .filter((y: Any) => !(x.factoryId === dep.factoryId && y.group === g.group))
-    .flatMap((y: Any) => y.people.filter((p: Any) => !p.out && (g.group !== 'W' || p.gender !== 'M')).map((p: Any) => ({
-      personId: p.personId, name: p.name, kind: 'move', spare: y.diff > 0,
-      info: [`지금 ${x.name} · ${y.label}`, y.diff > 0 ? `${y.diff}명 여유` : y.diff < 0 ? `${-y.diff}명 부족` : '', p.line && `라인 ${p.line}`].filter(Boolean).join(' · '),
-    }))))
-    .sort((a: Any, b: Any) => Number(b.spare) - Number(a.spare) || a.name.localeCompare(b.name, 'ko'));
-  const seen = new Set<string>([...here.map((p: Any) => p.personId), ...g.people.map((p: Any) => p.personId)]);
-  const off = (recs ?? []).filter((c) => !seen.has(c.personId)).map((c) => ({
-    personId: c.personId, name: c.name, kind: 'off', spare: false,
-    info: [c.company, CREW_SHORT[c.crew as 'A'] ? `${CREW_SHORT[c.crew as 'A']}조` : '', `이번 달 ${c.monthDays}일 근무`, c.avail && '출근 가능 표시', c.phone && `☎ ${c.phone}`].filter(Boolean).join(' · '),
-  }));
-  const q = find.trim();
-  const list = [...here, ...off].filter((p) => !q || p.name.includes(q));
-
-  return (
-    <div className="popover" onClick={onClose}>
-      <div className="card" style={{ width: 'min(520px, calc(100vw - 32px))', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginBottom: 4 }}>{dep.name} · {g.gender && `${g.gender} `}{g.label}에 사람 넣기</h3>
-        <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>{md(d.date)} {d.shift === 'day' ? '주간' : '야간'} · 필요 {g.need}명 / 지금 {g.count}명</p>
-        <input className="hr-search" style={{ width: '100%', marginBottom: 8 }} placeholder="이름 찾기" value={find} onChange={(e) => setFind(e.target.value)} aria-label="이름 찾기" />
-        <div className="recs" style={{ maxHeight: '52vh', overflowY: 'auto' }}>
-          {list.map((p) => (
-            <div key={p.personId} className="rec" style={{ gridTemplateColumns: '1fr auto' }}>
-              <div className="rec-main">
-                <div className="rec-name">
-                  <strong>{p.name}</strong>
-                  <span className={`badge rec-kind ${p.kind === 'move' ? 'standby' : 'off'}`}>{p.kind === 'move' ? '다른 부서' : '휴무'}</span>
-                </div>
-                <div className="rec-why">{p.info}</div>
-              </div>
-              <div className="rec-act">
-                <button className="btn btn-sm btn-primary" onClick={async () => {
-                  if (await act({ type: 'placeGroup', ...slot, personId: p.personId }, `${p.name} 님을 넣었습니다.`)) onClose();
-                }}>넣기</button>
-              </div>
-            </div>
-          ))}
-          {!list.length && <div className="muted rec-empty">{recs === null ? '불러오는 중…' : '넣을 수 있는 사람이 없습니다.'}</div>}
-        </div>
-        <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>「다른 부서」는 이 교대에 나와 있는 사람을 옮겨 오는 것이고, 「휴무」는 쉬는 날인 사람을 대체 근무로 넣는 것입니다(본인 확인 후).</p>
-        <div style={{ display: 'flex', marginTop: 12, justifyContent: 'flex-end' }}>
           <button className="btn" onClick={onClose}>닫기</button>
         </div>
       </div>

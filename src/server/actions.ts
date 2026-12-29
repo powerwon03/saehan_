@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
-  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign, toLine, offLine,
+  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -409,6 +409,9 @@ function runAdmin(s: State, now: number, a: A): unknown {
     // 관리자의 자동 배치: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다
     case 'autoDept':
       return autoDept(s, dateOf(a.date), shiftOf(a.shift), now);
+    // 자동 배치 뒤 고치기: 사람을 다른 사람으로 바꾼다
+    case 'swapPerson':
+      return swapPerson(s, { date: dateOf(a.date), shift: shiftOf(a.shift), personId: str(a.personId), withId: str(a.withId) }, now);
     case 'placeGroup':
       placeGroup(s, { ...slot(), group: groupOf(a.group), personId: str(a.personId) }, now);
       return;

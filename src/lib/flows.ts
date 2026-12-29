@@ -4,8 +4,8 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
-  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, type Group,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
 import { KIND_LABEL, SHIFT_LABEL } from './labels';
@@ -418,6 +418,56 @@ export function placeGroup(
   const free = !ix(s).asgPD.get(`${o.personId}|${o.date}`)?.length;
   if (ab && free) placeForAbsence(s, ab.id, o.personId, now);
   else placeManual(s, { ...o, postId }, now);
+}
+
+/**
+ * 자동 배치 뒤 고치기: 그 교대에 나와 있는 사람(personId)을 다른 사람(withId)으로 바꾼다.
+ *  · 바꿀 사람이 같은 교대의 다른 부서 · 구분에 있으면 두 사람의 자리를 맞바꾼다.
+ *  · 바꿀 사람이 쉬는 날이면 그 사람이 대신 나오고(대체 근무), 원래 사람은 그날 쉰다(휴무 부여).
+ *    원래 사람이 지원 · 대체로 와 있던 사람이면 원래대로 돌아간다.
+ * 남자는 품질검사에 넣지 않는다.
+ */
+export function swapPerson(s: State, o: { date: string; shift: Shift; personId: string; withId: string }, now: number) {
+  const A = person(s, o.personId);
+  const B = person(s, o.withId);
+  if (A.id === B.id) return;
+  if (!B.active) throw new FlowError('퇴사 처리된 근무자입니다.');
+  type Cell = { factoryId: string; group: Group };
+  const curOf = (p: Person) => ix(s).asgPD.get(`${p.id}|${o.date}`)?.[0];
+  /** 그 교대에 그 사람이 있는 부서 · 구분(없으면 null) */
+  const where = (p: Person): Cell | null => {
+    const cur = curOf(p);
+    if (cur) {
+      if (cur.shift !== o.shift) throw new FlowError(`${p.name} 님은 같은 날 다른 교대에 들어가 있습니다.`);
+      const post = ix(s).post.get(cur.postId);
+      return { factoryId: cur.factoryId, group: post ? groupOfPost(post) : groupOfPerson(p) };
+    }
+    if (scheduledShift(s, p, o.date) === o.shift && !unavailable(s, p, o.date)) return { factoryId: p.factoryId, group: groupOfPerson(p) };
+    return null;
+  };
+  const at = where(A);
+  if (!at) throw new FlowError('이 교대에 나와 있지 않은 사람입니다.');
+  const from = where(B);
+  if (from && from.factoryId === at.factoryId && from.group === at.group) throw new FlowError('이미 같은 부서에 있는 사람입니다.');
+  if ((at.group === 'W' && B.gender === 'M') || (from?.group === 'W' && A.gender === 'M')) throw new FlowError('남자는 품질검사에 넣지 않습니다.');
+  const home = (p: Person, c: Cell) => scheduledShift(s, p, o.date) === o.shift && p.factoryId === c.factoryId && groupOfPerson(p) === c.group;
+  /** 그 사람을 그 부서 · 구분으로 보낸다(자기 부서면 따로 적지 않는다) */
+  const send = (p: Person, c: Cell) => {
+    const cur = curOf(p);
+    if (cur) delAsg(s, cur.id);
+    if (!home(p, c)) placeManual(s, { factoryId: c.factoryId, date: o.date, shift: o.shift, postId: grpId(c.factoryId, c.group), personId: p.id }, now);
+  };
+  if (from) {
+    send(A, from);
+    send(B, at);
+    return { swapped: true };
+  }
+  // 바꿀 사람이 쉬는 날: 원래 사람은 쉬게 하고(지원 · 대체로 온 사람이면 원래대로) 그 사람을 대신 넣는다
+  const cur = curOf(A);
+  if (home(A, at)) giveRest(s, { personId: A.id, date: o.date, shift: o.shift }, now);
+  else if (cur) delAsg(s, cur.id);
+  placeGroup(s, { factoryId: at.factoryId, date: o.date, shift: o.shift, group: at.group, personId: B.id }, now);
+  return { swapped: false };
 }
 
 /** 부서 · 구분에 아웃소싱 인력을 요청한다(인원수만). 배치표에는 「업체명-남」「업체명-여」로 적힌다. */

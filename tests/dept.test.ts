@@ -653,6 +653,66 @@ describe('자동 배치 뒤 고치기', () => {
   });
 });
 
+describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바꾼다', () => {
+  const groupOf = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
+  const has = (s: State, dep: number, group: string, id: string) => groupOf(s, dep, group).people.find((p) => p.personId === id);
+
+  it('다른 부서 사람을 고르면 두 사람의 부서를 맞바꾸고, 다시 바꾸면 제자리로 돌아간다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const a = groupOf(s, 0, 'W').people.find((p) => !p.tag && !p.out)!;
+    const b = groupOf(s, 1, 'W').people.find((p) => !p.tag && !p.out)!;
+    const n0 = [groupOf(s, 0, 'W').count, groupOf(s, 1, 'W').count];
+    expect(adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: a.personId, withId: b.personId })).toEqual({ swapped: true });
+    expect(has(s, 0, 'W', b.personId)).toMatchObject({ tag: 'support' });
+    expect(has(s, 1, 'W', a.personId)).toMatchObject({ tag: 'support' });
+    expect(has(s, 0, 'W', a.personId)).toBeUndefined();
+    expect([groupOf(s, 0, 'W').count, groupOf(s, 1, 'W').count]).toEqual(n0); // 인원수는 그대로
+    // 다시 자동 배치해도 손으로 바꾼 것은 남는다
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    expect(has(s, 0, 'W', b.personId)).toMatchObject({ tag: 'support' });
+    // 되돌리면 두 사람 모두 자기 부서(표시 없음)로 돌아간다
+    adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: b.personId, withId: a.personId });
+    expect(has(s, 0, 'W', a.personId)).toMatchObject({ tag: '' });
+    expect(has(s, 1, 'W', b.personId)).toMatchObject({ tag: '' });
+    expect(s.assignments.filter((x) => x.personId === a.personId || x.personId === b.personId)).toHaveLength(0);
+    // 같은 부서 사람끼리는 바꿀 것이 없다. 반장은 못 한다
+    const c = groupOf(s, 0, 'W').people.find((p) => p.personId !== a.personId)!;
+    expect(() => adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: a.personId, withId: c.personId })).toThrow('이미 같은 부서');
+    expect(leaderCan({ type: 'swapPerson', date: D, shift: 'day' })).toBe(false);
+  });
+
+  it('쉬는 사람을 고르면 그 사람이 대신 나오고 원래 사람은 그날 쉰다. 반장이 라인에 세운 사람도 바꿀 수 있다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const a = groupOf(s, 0, 'W').people.find((p) => !p.tag && !p.out)!;
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: a.personId }); // 반장이 이미 라인에 세웠다
+    const n0 = groupOf(s, 0, 'W').count;
+    const off = offOf(s, 1)[0];
+    expect(adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: a.personId, withId: off })).toEqual({ swapped: false });
+    expect(has(s, 0, 'W', off)).toMatchObject({ tag: 'sub' });
+    expect(has(s, 0, 'W', a.personId)).toBeUndefined();
+    expect(groupOf(s, 0, 'W').count).toBe(n0);
+    expect(s.absences.find((x) => x.personId === a.personId)).toMatchObject({ kind: 'rest' });
+    expect(s.assignments.some((x) => x.personId === a.personId)).toBe(false);
+    // 대체로 온 사람을 다시 다른 쉬는 사람으로 바꾸면, 먼저 온 사람은 원래대로(쉬는 날) 돌아간다
+    const off2 = offOf(s, 3).find((id) => id !== off)!;
+    adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: off, withId: off2 });
+    expect(has(s, 0, 'W', off2)).toMatchObject({ tag: 'sub' });
+    expect(s.assignments.some((x) => x.personId === off)).toBe(false);
+    expect(s.absences.some((x) => x.personId === off)).toBe(false);
+  });
+
+  it('남자는 품질검사로 바꿔 넣지 않는다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const woman = groupOf(s, 0, 'W').people.find((p) => !p.out)!;
+    const man = deptView(s, NOW, { date: D, shift: 'day' }).depts.flatMap((d) => d.groups).flatMap((g) => g.people).find((p) => p.gender === 'M');
+    if (!man) return;
+    expect(() => adminAction(s, NOW, { type: 'swapPerson', date: D, shift: 'day', personId: woman.personId, withId: man.personId })).toThrow('남자는 품질검사에 넣지 않습니다');
+  });
+});
+
 describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', () => {
   const board = (s: State) => boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' });
   const line = (s: State, postId: string) => board(s).rows.find((r) => r.postId === postId)!;
