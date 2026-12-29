@@ -1,5 +1,6 @@
 'use client';
-// 근로자 관리: 신규 입사 등록, 수정, 퇴사 처리(기록은 남김)·복직·완전 삭제, 근태 평가, 로그인 잠금 풀기.
+// 근로자 관리는 두 화면으로 나뉜다(맨 위 큰 탭): 「명단」= 사람을 등록 · 수정하는 곳, 「근태 평가」= 한 달 출근 기록을 보는 곳.
+// 명단: 신규 입사 등록, 수정, 퇴사 처리(기록은 남김)·복직·완전 삭제, 근태 평가, 로그인 잠금 풀기.
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
@@ -34,32 +35,45 @@ export default function People({ act, refresh, say, go }: TabProps) {
 
   return (
     <div>
-      <div className="toolbar">
-        <h1 style={{ fontSize: 20 }}>근로자 관리</h1>
-        <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <a className="btn" href="#import" onClick={(e) => { e.preventDefault(); go('import'); }}>엑셀 일괄 등록</a>
-          <button className="btn btn-primary" onClick={() => setEdit('new')}>신규 입사자 등록</button>
-        </span>
+      <div className="subtabs" role="tablist" aria-label="근로자 관리">
+        <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
+          명단<small>등록 · 수정 · 퇴사</small>
+        </button>
+        <button role="tab" aria-selected={view === 'eval'} className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>
+          근태 평가<small>한 달 출근 기록</small>
+        </button>
       </div>
-      <div className="toolbar">
-        <div className="seg">
-          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
-          <button className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
+      {view === 'list' ? (
+        <div className="toolbar">
+          <h1 style={{ fontSize: 20 }}>근로자 명단</h1>
+          <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
+          <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+            <a className="btn" href="#import" onClick={(e) => { e.preventDefault(); go('import'); }}>엑셀 일괄 등록</a>
+            <button className="btn btn-primary" onClick={() => setEdit('new')}>신규 입사자 등록</button>
+          </span>
         </div>
+      ) : (
+        <div className="toolbar">
+          <h1 style={{ fontSize: 20 }}>근태 평가</h1>
+          <span className="muted">한 달 동안 누가 얼마나 나왔는지 봅니다. 여기서는 보기만 하고, 사람 정보는 「명단」에서 고칩니다.</span>
+        </div>
+      )}
+      <div className="toolbar">
         <div className="seg">
           {d.factories.map((f: Any) => (
             <button key={f.id} className={factory === f.id ? 'on' : ''} onClick={() => setFactory(f.id)}>{f.name}</button>
           ))}
         </div>
-        <div className="seg">
-          <button className={status === 'active' ? 'on' : ''} onClick={() => setStatus('active')}>재직</button>
-          <button className={status === 'left' ? 'on' : ''} onClick={() => setStatus('left')}>퇴사</button>
-          <button className={status === 'all' ? 'on' : ''} onClick={() => setStatus('all')}>전체</button>
-        </div>
+        {view === 'list' && (
+          <div className="seg">
+            <button className={status === 'active' ? 'on' : ''} onClick={() => setStatus('active')}>재직</button>
+            <button className={status === 'left' ? 'on' : ''} onClick={() => setStatus('left')}>퇴사</button>
+            <button className={status === 'all' ? 'on' : ''} onClick={() => setStatus('all')}>전체</button>
+          </div>
+        )}
         <input className="hr-search" placeholder="이름·사번 찾기" value={find} onChange={(e) => setFind(e.target.value)} />
       </div>
-      {(missing > 0 || noPhone) && (
+      {view === 'list' && (missing > 0 || noPhone) && (
         <div className="notice-bar" style={{ borderRadius: 8, marginBottom: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span>연락처가 없는 재직자 {missing}명 — 결원이 생기면 쉬는 사람에게 전화로 연락하므로 모두 입력해 주세요.</span>
           <button className="btn btn-sm" onClick={() => { setNoPhone(!noPhone); setStatus('active'); setView('list'); }}>{noPhone ? '전체 보기' : '연락처 없는 사람만 보기'}</button>
