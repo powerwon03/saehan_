@@ -6,7 +6,7 @@ import { get, type Any } from '../client';
 import type { TabProps } from './page';
 import { CREW_SHORT } from '@/lib/labels';
 
-const PEOPLE_COLS = ['사번', '이름', '소속', '조', '역할', '성별', '전화', '공장', '언어', '입사일', '퇴사일', '지정자리'];
+const PEOPLE_COLS = ['직무코드', '이름', '소속', '조', '역할', '성별', '전화', '공장', '언어', '입사일', '퇴사일', '지정자리'];
 const PLAN_COLS = ['날짜', '교대', '공장', '라인', '제품', '상태'];
 
 interface Sheet { name: string; preview: string[][]; rows: Record<string, string>[]; roster?: Record<string, string>[] }
@@ -81,12 +81,12 @@ export default function Excel({ act, say }: TabProps) {
       const m = await get('/api/admin/master');
       const rows = [
         [...PEOPLE_COLS],
-        ['240901', '홍길순', '협력사', 'A', '검사원', '여', '010-1234-5678', m.factories[0]?.name ?? '1공장', '한국어', m.today, '', ''],
+        ['PET1-AW1', '홍길순', '협력사', 'A', '검사원', '여', '010-1234-5678', m.factories[0]?.name ?? '1공장', '한국어', m.today, '', ''],
       ];
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), '명단');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
         ['열', '적는 법'],
-        ['사번', '같은 사번이 있으면 고치고, 없으면 새로 등록합니다'],
+        ['직무코드', '교대 근무표의 자리 이름(예: PET1-AW1). 같은 직무코드가 있으면 고치고, 없으면 새로 등록합니다'],
         ['조', 'A / B / C / 주간'],
         ['퇴사일', '날짜를 적으면 그날부터 퇴사 처리합니다 (기록은 남습니다)'],
       ]), '안내');
@@ -110,7 +110,7 @@ export default function Excel({ act, say }: TabProps) {
       const wb = XLSX.utils.book_new();
       const factories = [...new Set<string>(r.rows.map((x: Any) => x.factory))];
       for (const f of factories.length ? factories : ['근태표']) {
-        const head = ['사번', '이름', '조', ...r.days.map((d: string) => +d.slice(8)), '근무일', '야간', '대체', '빠진 날', '인정 시간'];
+        const head = ['직무코드', '이름', '조', ...r.days.map((d: string) => +d.slice(8)), '근무일', '야간', '대체', '빠진 날', '인정 시간'];
         const body = r.rows.filter((x: Any) => !factories.length || x.factory === f)
           .map((x: Any) => [x.empNo, x.name, CREW_SHORT[x.crew as 'A'] ?? x.crew, ...x.cells, x.work, x.night, x.sub, x.missed, x.hours]);
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), f);
@@ -129,7 +129,7 @@ export default function Excel({ act, say }: TabProps) {
 
   const sheet = sheets?.find((s) => s.name === sheetName);
   const head = sheet?.preview[0] ?? [];
-  const kind = sheet?.roster ? 'roster' : PEOPLE_COLS.slice(0, 3).every((c) => head.includes(c)) ? 'people' : PLAN_COLS.slice(0, 4).every((c) => head.includes(c)) ? 'plans' : null;
+  const kind = sheet?.roster ? 'roster' : (head.includes('직무코드') || head.includes('사번')) && PEOPLE_COLS.slice(1, 3).every((c) => head.includes(c)) ? 'people' : PLAN_COLS.slice(0, 4).every((c) => head.includes(c)) ? 'plans' : null;
 
   return (
     <div style={{ maxWidth: 1000 }}>

@@ -6,7 +6,7 @@ import {
   canDo, groupMembers, groupNeed, groupOfPerson, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, outsourceGroup, tidyGroups, giveRest } from '@/lib/flows';
-import { seedDemo } from '@/lib/seed';
+import { seedDemo, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
 import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, outsourceView, workerView } from '@/server/views';
@@ -380,6 +380,32 @@ describe('근로자 관리', () => {
     expect(s.people.some((p) => p.name === '식당분')).toBe(false); // 생산 부서가 아니면 배치 대상이 아니다
     expect(s.people.filter((p) => p.active)).toHaveLength(3);
     expect(new Set(s.people.map((p) => p.empNo)).size).toBe(s.people.length);
+
+    // 직무코드가 사번 자리(로그인 아이디)에 들어간다
+    const fresh = s.people.find((p) => p.name === '새 사람')!;
+    const boss = s.people.find((p) => p.name === '반장님')!;
+    expect([old.empNo, fresh.empNo, boss.empNo]).toEqual(['PET2-BW3', 'PET1-CM4', 'PET1-AM1']);
+    // 자리를 서로 바꿔도, 퇴사자가 쓰던 코드를 다른 사람이 받아도 겹치지 않는다
+    const gone = s.people.find((p) => !p.active)!;
+    gone.empNo = 'PET1-CW9';
+    const again = adminAction(s, NOW, {
+      type: 'importRoster', retireMissing: false,
+      rows: [
+        { 성명: old.name, 근무부서: '생산1팀PET', 근무조: 'C', 직무코드: 'PET1-CM4', 구분: '검사원' },
+        { 성명: '새 사람', 근무부서: '생산2팀', 근무조: 'B', 직무코드: 'PET2-BW3', 구분: '운반포장' },
+        { 성명: '반장님', 근무부서: '생산1팀PET', 근무조: 'C', 직무코드: 'PET1-CW9', 구분: '반장' },
+        { 성명: '또 새 사람', 근무부서: '생산1팀PET', 근무조: 'C', 직무코드: 'PET1-CW9', 구분: '검사원' },
+      ],
+    }) as { created: number; updated: number; errors: string[] };
+    expect(again).toMatchObject({ created: 0, updated: 3 });
+    expect(again.errors).toEqual([expect.stringContaining('같은 직무코드가 두 번')]);
+    expect([old.empNo, fresh.empNo, boss.empNo, gone.empNo]).toEqual(['PET1-CM4', 'PET2-BW3', 'PET1-CW9', 'PET1-CW9-이전']);
+    expect(new Set(s.people.map((p) => p.empNo.toLowerCase())).size).toBe(s.people.length);
+    // 수정 창에서 겹치는 직무코드는 막는다
+    expect(() => adminAction(s, NOW, { type: 'personSave', id: fresh.id, empNo: 'pet1-cm4', name: fresh.name, factoryId: fresh.factoryId })).toThrow('이미 있는 직무코드');
+    // 체험 회사로 옮겨도 직무코드는 그대로(숫자 사번만 가상으로 바꾼다)
+    const demo = virtualize(s);
+    expect(demo.people.map((p) => p.empNo).sort()).toEqual(['PET1-CM4', 'PET1-CW9', 'PET2-BW3']);
   });
 });
 

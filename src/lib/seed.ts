@@ -236,6 +236,7 @@ const V_MN = ['바트에르덴', '간볼드', '뭉흐바트', '오윤치멕', '�
  * 사람 수·조·역할·근무 이력은 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
  * 체험 회사는 비밀번호 없이 들어가므로 실제 이름을 보여 주지 않기 위해서다.
  * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어) · 아웃소싱 업체 이름은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
+ * 사번 자리에 직무코드(예: PET1-AW3 — 교대 근무표의 자리 이름, 개인 정보가 아니다)가 적혀 있으면 그대로 둔다.
  */
 export function virtualize(real: State): State {
   const s = emptyState();
@@ -272,7 +273,7 @@ export function virtualize(real: State): State {
     return {
       ...copy(p),
       id: `p${String(i + 1).padStart(3, '0')}`,
-      empNo: String(900001 + i),
+      empNo: /^[A-Za-z][A-Za-z0-9]*-[A-Za-z]+\d+$/.test(p.empNo) ? p.empNo : String(900001 + i),
       name, lang,
       phone: `010-0000-${String(1000 + i).slice(-4)}`,
     };

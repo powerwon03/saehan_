@@ -19,14 +19,14 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
 
   const rows = d.rows
     .filter((r: Any) => !factory || r.factory === factory)
-    .filter((r: Any) => !find || r.name.includes(find) || r.empNo.includes(find))
+    .filter((r: Any) => !find || r.name.includes(find) || r.empNo.toLowerCase().includes(find.toLowerCase()))
     .slice()
     .sort((a: Any, b: Any) => (sort === 'rate' ? (a.rate ?? 101) - (b.rate ?? 101) : sort === 'extra' ? b.extra - a.extra || b.accepted - a.accepted : 0));
   const n = (v: number) => (v ? v : <span className="muted">-</span>);
 
   async function download() {
     const XLSX = await import('xlsx');
-    const head = ['사번', '이름', '소속', '부서', '조', '역할', '예정 근무일', '실제 근무', '출근율(%)', '결근', '병가', '조퇴', '지각', '휴무(개인)', '휴무(병원·경조사)', '회사 부여 휴무', '대체 근무', '요청 받음', '수락', '거절', '무응답'];
+    const head = ['직무코드', '이름', '소속', '부서', '조', '역할', '예정 근무일', '실제 근무', '출근율(%)', '결근', '병가', '조퇴', '지각', '휴무(개인)', '휴무(병원·경조사)', '회사 부여 휴무', '대체 근무', '요청 받음', '수락', '거절', '무응답'];
     const body = rows.map((r: Any) => [r.empNo, r.name, r.company, r.factory, CREW_SHORT[r.crew as 'A'] ?? r.crew, r.role, r.scheduled, r.worked, r.rate ?? '', r.absent, r.sick, r.early, r.late, r.leave, r.excused, r.rest, r.extra, r.asked, r.accepted, r.refused, r.silent]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), '근태 평가');

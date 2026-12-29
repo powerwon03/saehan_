@@ -1,5 +1,5 @@
 'use client';
-// 근로자 관리는 두 화면으로 나뉜다(맨 위 큰 탭): 「명단」= 사람을 등록 · 수정하는 곳, 「근태 평가」= 한 달 출근 기록을 보는 곳.
+// 근로자 관리는 두 화면으로 나뉜다(맨 위 밑줄 탭): 「명단」= 사람을 등록 · 수정하는 곳, 「근태 평가」= 한 달 출근 기록을 보는 곳.
 // 명단: 신규 입사 등록, 수정, 퇴사 처리(기록은 남김)·복직·완전 삭제, 근태 평가, 로그인 잠금 풀기.
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
@@ -27,7 +27,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
   const list = d.people
     .filter((p: Any) => status === 'all' || (status === 'active' ? p.active : !p.active))
     .filter((p: Any) => p.factoryId === factory)
-    .filter((p: Any) => !find || p.name.includes(find) || p.empNo.includes(find))
+    .filter((p: Any) => !find || p.name.includes(find) || p.empNo.toLowerCase().includes(find.toLowerCase()))
     .filter((p: Any) => !noPhone || !p.phone);
   const active = d.people.filter((p: Any) => p.active).length;
   // 결원이 생기면 쉬는 사람에게 전화로 연락하므로 모든 재직자의 연락처가 있어야 한다
@@ -36,28 +36,16 @@ export default function People({ act, refresh, say, go }: TabProps) {
   return (
     <div>
       <div className="subtabs" role="tablist" aria-label="근로자 관리">
-        <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>
-          명단<small>등록 · 수정 · 퇴사</small>
-        </button>
-        <button role="tab" aria-selected={view === 'eval'} className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>
-          근태 평가<small>한 달 출근 기록</small>
-        </button>
-      </div>
-      {view === 'list' ? (
-        <div className="toolbar">
-          <h1 style={{ fontSize: 20 }}>근로자 명단</h1>
-          <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
-          <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            <a className="btn" href="#import" onClick={(e) => { e.preventDefault(); go('import'); }}>엑셀 일괄 등록</a>
-            <button className="btn btn-primary" onClick={() => setEdit('new')}>신규 입사자 등록</button>
+        <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
+        <button role="tab" aria-selected={view === 'eval'} className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
+        {view === 'list' && (
+          <span className="side">
+            <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
+            <a className="btn btn-sm" href="#import" onClick={(e) => { e.preventDefault(); go('import'); }}>엑셀 일괄 등록</a>
+            <button className="btn btn-sm btn-primary" onClick={() => setEdit('new')}>신규 입사자 등록</button>
           </span>
-        </div>
-      ) : (
-        <div className="toolbar">
-          <h1 style={{ fontSize: 20 }}>근태 평가</h1>
-          <span className="muted">한 달 동안 누가 얼마나 나왔는지 봅니다. 여기서는 보기만 하고, 사람 정보는 「명단」에서 고칩니다.</span>
-        </div>
-      )}
+        )}
+      </div>
       <div className="toolbar">
         <div className="seg">
           {d.factories.map((f: Any) => (
@@ -71,7 +59,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
             <button className={status === 'all' ? 'on' : ''} onClick={() => setStatus('all')}>전체</button>
           </div>
         )}
-        <input className="hr-search" placeholder="이름·사번 찾기" value={find} onChange={(e) => setFind(e.target.value)} />
+        <input className="hr-search" placeholder="이름·직무코드 찾기" value={find} onChange={(e) => setFind(e.target.value)} />
       </div>
       {view === 'list' && (missing > 0 || noPhone) && (
         <div className="notice-bar" style={{ borderRadius: 8, marginBottom: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -86,13 +74,13 @@ export default function People({ act, refresh, say, go }: TabProps) {
         <div className="table-scroll">
           <table className="grid">
             <thead>
-              <tr><th>사번</th><th>이름</th><th>조</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
+              <tr style={{ whiteSpace: 'nowrap' }}><th>직무코드</th><th>이름</th><th>조</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
             </thead>
             <tbody>
               {list.map((p: Any) => (
                   <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
-                    <td>{p.empNo}</td>
-                    <td><strong>{p.name}</strong>{d.locked.includes(p.id) && <span className="badge badge-danger" style={{ marginLeft: 6 }}>잠김</span>}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{p.empNo}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}><strong>{p.name}</strong>{d.locked.includes(p.id) && <span className="badge badge-danger" style={{ marginLeft: 6 }}>잠김</span>}</td>
                     <td>
                       {p.active ? (
                         <select className="crew-sel" value={p.crew} aria-label={`${p.name} 조`} title="조를 바꾸면 배치표에 바로 반영됩니다"
@@ -139,7 +127,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
     empNo: person.empNo, name: person.name, affiliation: person.affiliation, crew: person.crew, role: person.role, gender: person.gender || 'F',
     phone: person.phone, factoryId: person.factoryId, lang: person.lang, hiredAt: person.hiredAt, fixedPostId: person.fixedPostId ?? '',
   } : {
-    empNo: d.nextEmpNo, name: '', affiliation: '', crew: 'A', role: LINE_ROLE, gender: 'F', phone: '',
+    empNo: '', name: '', affiliation: '', crew: 'A', role: LINE_ROLE, gender: 'F', phone: '',
     factoryId: defaultFactory, lang: 'ko', hiredAt: d.today, fixedPostId: '',
   });
   const [err, setErr] = useState('');
@@ -151,7 +139,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
       <div className="card" onClick={(e) => e.stopPropagation()}>
         <h3 style={{ marginBottom: 12 }}>{person ? `${person.name} 정보 수정` : '신규 입사자 등록'}</h3>
         <div className="form-grid">
-          <label>사번<input value={f.empNo} onChange={(e) => set('empNo', e.target.value)} /></label>
+          <label>직무코드<input value={f.empNo} onChange={(e) => set('empNo', e.target.value)} placeholder="예: PET1-AW3" /></label>
           <label>이름<input value={f.name} onChange={(e) => set('name', e.target.value)} autoFocus={!person} /></label>
           <label>공장
             <select value={f.factoryId} onChange={(e) => set('factoryId', e.target.value)}>
@@ -187,7 +175,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
             <div className="dlg-label">로그인</div>
             <div className="account-row">
               <span>
-                사번 <strong>{person.empNo}</strong> + 비밀번호 (처음에는 전화번호 뒤 4자리 <strong>{person.phone.replace(/\D/g, '').slice(-4) || '-'}</strong>)
+                직무코드 <strong>{person.empNo}</strong> + 비밀번호 (처음에는 전화번호 뒤 4자리 <strong>{person.phone.replace(/\D/g, '').slice(-4) || '-'}</strong>)
                 {locked && <span className="badge badge-danger" style={{ marginLeft: 8 }}>잠김 (5번 틀림)</span>}
               </span>
               <button className="btn btn-sm" title="잠금을 풀고 비밀번호를 전화번호 뒤 4자리로 되돌립니다"
@@ -202,7 +190,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
           <button className="btn" onClick={onClose}>닫기</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!f.name.trim()) return setErr('이름을 적어 주세요');
-            if (!f.empNo.trim()) return setErr('사번을 적어 주세요');
+            if (!f.empNo.trim()) return setErr('직무코드를 적어 주세요');
             if (await act({ type: 'personSave', id: person?.id, ...f })) onClose();
           }}>{person ? '저장' : '등록'}</button>
         </div>

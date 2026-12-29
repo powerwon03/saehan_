@@ -155,7 +155,7 @@ export function peopleView(s: State, locked: string[], now: number) {
   const nums = s.people.map((p) => parseInt(p.empNo.replace(/\D/g, ''), 10)).filter((n) => !isNaN(n));
   const prefix = s.people[0]?.empNo.replace(/\d+$/, '') ?? '';
   return {
-    people: s.people.slice().sort((a, b) => a.empNo.localeCompare(b.empNo)),
+    people: s.people.slice().sort((a, b) => a.empNo.localeCompare(b.empNo, 'ko', { numeric: true })),
     factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
     posts: s.posts.filter((p) => p.active).sort((a, b) => a.sort - b.sort)
       .map((p) => ({ id: p.id, factoryId: p.factoryId, code: p.code, name: p.name, kind: p.kind, role: p.role, unmanned: p.unmanned })),

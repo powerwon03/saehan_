@@ -59,12 +59,11 @@ grid-template-columns:1fr}
 .seg button{border:0;background:transparent;padding:7px 16px;cursor:pointer;font-weight:600}
 .seg button+button{border-left:1px solid var(--border)}
 .seg button.on{background:var(--navy);color:#fff}
-.subtabs{display:flex;gap:6px;border-bottom:2px solid var(--border);margin:-4px 0 18px}
-.subtabs button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:transparent;padding:10px 22px 12px;margin-bottom:-2px;border-bottom:4px solid transparent;border-radius:10px 10px 0 0;font-size:18px;font-weight:800;color:var(--text-2);cursor:pointer}
-.subtabs button small{font-size:12px;font-weight:600;color:var(--text-2);opacity:.8}
-.subtabs button:hover{background:var(--surface-2)}
-.subtabs button.on{color:var(--navy);background:var(--navy-soft);border-bottom-color:var(--navy)}
-.subtabs button.on small{color:var(--navy);opacity:1}
+.subtabs{display:flex;align-items:flex-end;gap:4px 22px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:14px}
+.subtabs [role=tab]{border:0;background:none;padding:6px 2px 9px;margin-bottom:-1px;border-bottom:2px solid transparent;font-size:16px;font-weight:700;color:var(--text-2);cursor:pointer}
+.subtabs [role=tab]:hover{color:var(--navy)}
+.subtabs [role=tab].on{color:var(--navy);border-bottom-color:var(--navy)}
+.subtabs .side{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:7px;font-size:14px}
 .big-summary{display:flex;gap:32px;align-items:center;flex-wrap:wrap;padding:18px 22px}
 .big-summary .n{font-size:34px;font-weight:800;color:var(--navy)}
 .big-summary .label{color:var(--text-2);font-weight:600;font-size:13px}

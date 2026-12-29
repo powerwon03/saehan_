@@ -46,8 +46,8 @@ function personFields(s: State, a: A, base?: Person): Omit<Person, 'id'> {
   const name = str(a.name, 40);
   const empNo = str(a.empNo, 20);
   if (!name) throw new FlowError('이름을 입력하세요.');
-  if (!empNo) throw new FlowError('사번을 입력하세요.');
-  if (s.people.some((p) => p.empNo.toLowerCase() === empNo.toLowerCase() && p.id !== (a.id ?? ''))) throw new FlowError(`이미 있는 사번입니다: ${empNo}`);
+  if (!empNo) throw new FlowError('직무코드를 입력하세요.');
+  if (s.people.some((p) => p.empNo.toLowerCase() === empNo.toLowerCase() && p.id !== (a.id ?? ''))) throw new FlowError(`이미 있는 직무코드입니다: ${empNo}`);
   const factoryId = factoryOf(s, a.factoryId);
   const fixedPostId = str(a.fixedPostId) || null;
   if (fixedPostId && I.post.get(fixedPostId)?.factoryId !== factoryId) throw new FlowError('지정 자리는 같은 공장의 자리여야 합니다.');
@@ -111,16 +111,16 @@ const CREW_IN: Record<string, Crew> = { A: 'A', B: 'B', C: 'C', A조: 'A', B조:
 const LANG_IN: Record<string, Lang> = { 한국어: 'ko', 영어: 'en', 몽골어: 'mn', 베트남어: 'vi', 네팔어: 'ne', ko: 'ko', en: 'en', mn: 'mn', vi: 'vi', ne: 'ne' };
 const GENDER_IN: Record<string, Gender> = { 남: 'M', 여: 'F', M: 'M', F: 'F', 남자: 'M', 여자: 'F' };
 
-/** 직원 명단: 사번 기준 등록·수정. 퇴사일이 있으면 퇴사 처리 */
+/** 직원 명단: 직무코드(예전 양식은 사번) 기준 등록·수정. 퇴사일이 있으면 퇴사 처리 */
 function importPeople(s: State, rows: A[], today: string) {
   let created = 0, updated = 0;
   const errors: string[] = [];
   rows.slice(0, 2000).forEach((row, i) => {
     try {
-      const empNo = pickCol(row, '사번');
+      const empNo = pickCol(row, '직무코드', '사번');
       const name = pickCol(row, '이름');
       if (!empNo && !name) return;
-      if (!empNo) throw new FlowError('사번이 없습니다.');
+      if (!empNo) throw new FlowError('직무코드가 없습니다.');
       const cur = s.people.find((p) => p.empNo.toLowerCase() === empNo.toLowerCase());
       const fname = pickCol(row, '공장');
       const factory = s.factories.find((f) => f.name === fname || f.id === fname) ?? (cur ? ix(s).factory.get(cur.factoryId) : undefined);
@@ -171,13 +171,17 @@ function deptOf(s: State, dept: string) {
  * 실제로 쓰는 「직원 신상 관리」 양식: 성명 · 소속회사 · 근무부서 · 근무조 · 직무코드(예: PET1-AW3) · 구분 · 입사일 · 연락처.
  * 이름으로 맞춰 고치고, 없는 사람은 새로 등록한다. retireMissing 이면 명단에 없는 생산 부서 재직자를 퇴사 처리한다.
  * 직무코드의 M/W 로 성별을, 구분으로 역할을 정한다(구분이 없으면 W = 검사원, M = 운반).
+ * 직무코드는 그 사람의 사번 자리(로그인 아이디)에 그대로 적는다. 그 코드를 쓰던 다른 사람이 있으면 뒤에 「-이전」을 붙여 비켜 둔다.
  */
 function importRoster(s: State, rows: A[], retireMissing: boolean, today: string) {
   let created = 0, updated = 0, retired = 0, skipped = 0;
   const errors: string[] = [];
   const seen = new Set<string>();
-  const nums = s.people.map((p) => parseInt(p.empNo.replace(/\D/g, ''), 10)).filter((n) => !isNaN(n));
+  const nums = s.people.filter((p) => /^\d+$/.test(p.empNo)).map((p) => parseInt(p.empNo, 10));
   let next = (nums.length ? Math.max(...nums) : 270000) + 1;
+  /** 사람 id → 이번에 받은 직무코드 */
+  const assign = new Map<string, string>();
+  const taken = new Set<string>();
   rows.slice(0, 2000).forEach((row, i) => {
     try {
       const name = pickCol(row, '성명', '이름');
@@ -187,13 +191,15 @@ function importRoster(s: State, rows: A[], retireMissing: boolean, today: string
       const crewIn = pickCol(row, '근무조', '조');
       const crew: Crew | undefined = CREW_IN[crewIn.toUpperCase()] ?? CREW_IN[crewIn] ?? (/주전|주간/.test(crewIn) ? 'DAY' : undefined);
       if (!crew) throw new FlowError(`근무조를 알 수 없습니다: ${crewIn || '(빈칸)'}`);
-      const code = pickCol(row, '직무코드', '근무조직무코드');
+      const code = nosp(pickCol(row, '직무코드', '근무조직무코드')).slice(0, 20);
       const m = /-[ABCD]([MW])\d+$/i.exec(code);
       const gender: Gender = m ? (m[1].toUpperCase() === 'M' ? 'M' : 'F') : GENDER_IN[pickCol(row, '성별')] ?? '';
       const role = ROLE_IN[nosp(pickCol(row, '구분', '역할'))] ?? (gender === 'F' ? LINE_ROLE : gender === 'M' ? '운반' : LINE_ROLE);
       const key = nosp(name);
       if (seen.has(key)) throw new FlowError(`같은 이름이 두 번 나옵니다: ${name}`);
+      if (code && taken.has(code.toLowerCase())) throw new FlowError(`같은 직무코드가 두 번 나옵니다: ${code}`);
       seen.add(key);
+      if (code) taken.add(code.toLowerCase());
       const cur = s.people.find((p) => nosp(p.name) === key);
       const phone = pickCol(row, '연락처', '전화');
       const hiredAt = normDate(pickCol(row, '입사일'));
@@ -205,10 +211,13 @@ function importRoster(s: State, rows: A[], retireMissing: boolean, today: string
           phone: phone || cur.phone, hiredAt: hiredAt || cur.hiredAt, active: true, leftAt: null,
           fixedPostId: moved ? null : cur.fixedPostId,
         });
+        if (code) assign.set(cur.id, code);
         updated++;
       } else {
+        const id = uid('p');
+        if (code) assign.set(id, code);
         s.people.push({
-          id: uid('p'), empNo: String(next++), name, affiliation: company || '새한', crew, role, gender, phone, factoryId: factory.id, lang: 'ko',
+          id, empNo: code ? '' : String(next++), name, affiliation: company || '새한', crew, role, gender, phone, factoryId: factory.id, lang: 'ko',
           fixedPostId: null, lastPostId: null, experience: {}, productExperience: {}, skills: {}, active: true, hiredAt: hiredAt || '', leftAt: null,
         });
         created++;
@@ -217,6 +226,15 @@ function importRoster(s: State, rows: A[], retireMissing: boolean, today: string
       errors.push(`${i + 1}번째 사람: ${e instanceof Error ? e.message : '오류'}`);
     }
   });
+  // 직무코드를 사번 자리에 적는다. 그 코드를 쓰던 다른 사람(퇴사자 등)은 「-이전」을 붙여 비켜 둔다
+  const has = (v: string) => s.people.some((p) => p.empNo.toLowerCase() === v.toLowerCase());
+  for (const p of s.people) {
+    if (assign.has(p.id) || !p.empNo || !taken.has(p.empNo.toLowerCase())) continue;
+    let v = `${p.empNo}-이전`;
+    for (let k = 2; has(v); k++) v = `${p.empNo}-이전${k}`;
+    p.empNo = v;
+  }
+  for (const p of s.people) { const c = assign.get(p.id); if (c) p.empNo = c; }
   if (retireMissing && seen.size) {
     for (const p of s.people) {
       if (!p.active || seen.has(nosp(p.name))) continue;
