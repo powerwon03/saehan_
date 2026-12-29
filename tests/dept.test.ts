@@ -6,7 +6,7 @@ import {
   canDo, groupMembers, groupNeed, groupOfPerson, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, outsourceGroup, tidyGroups, giveRest } from '@/lib/flows';
-import { seedDemo, virtualize } from '@/lib/seed';
+import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
 import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, outsourceView, workerView } from '@/server/views';
@@ -15,6 +15,14 @@ import { md } from '@/lib/labels';
 
 // 2025-04-28(월): 1공장 A조 주간 · B조 야간 · C조 휴무
 const D = '2025-04-28';
+/** 관리자가 앞뒤 며칠의 「자동 배치」를 이미 누른 상태(지원 이동 없이 표시만) */
+function seedDemo() {
+  const s = seedRaw();
+  const done: Record<string, string> = {};
+  for (let i = -10; i <= 20; i++) for (const sh of ['day', 'night']) done[`${addDays(D, i)}|${sh}`] = 'test';
+  s.settings.deptDone = done;
+  return s;
+}
 const NOW = seoulMs(D, '07:00');
 const MIN = 60000;
 const slot = { factoryId: 'f1', date: D, shift: 'day' as const };
@@ -539,6 +547,81 @@ describe('아웃소싱: 쉽게 요청하기', () => {
     void sh;
     expect(leaderCan({ type: 'outsourceAll' })).toBe(false);
     expect(leaderCan({ type: 'outsourceCancel' })).toBe(false);
+  });
+});
+
+describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는다', () => {
+  const need = (s: State, factoryId: string, group: 'M' | 'W', n: number) =>
+    adminAction(s, NOW, { type: 'groupNeed', factoryId, date: D, shift: 'day', group, need: n });
+  const cnt = (s: State, factoryId: string, group: 'M' | 'W') => groupMembers(s, factoryId, D, 'day', group).count;
+
+  it('누르기 전에는 부서 명단이 비어 있고 반장도 시작할 수 없다. 누르면 부서별로 들어간다', () => {
+    const s = seedRaw();
+    const before = deptView(s, NOW, { date: D, shift: 'day' });
+    expect(before.placed).toBe(false);
+    expect(before.expected).toBeGreaterThan(0);
+    expect(before.depts.flatMap((d) => d.groups).every((g) => g.people.length === 0 && g.expected >= 0)).toBe(true);
+    const lb = boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' });
+    expect(lb).toMatchObject({ deptPlaced: false, roster: [] });
+    const someone = groupMembers(s, 'f1', D, 'day', 'W').standby[0];
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: someone.id })).toThrow('아직 이 교대의 부서 배치를 하지 않았습니다');
+
+    const r = adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' }) as { present: number; moved: number; short: number };
+    expect(r.present).toBe(before.expected);
+    const after = deptView(s, NOW, { date: D, shift: 'day' });
+    expect(after.placed).toBe(true);
+    expect(after.summary.present).toBe(before.expected);
+    expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' }).roster.length).toBeGreaterThan(0);
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: someone.id });
+    // 다른 교대는 따로 눌러야 한다
+    expect(deptView(s, NOW, { date: D, shift: 'night' }).placed).toBe(false);
+    expect(leaderCan({ type: 'autoDept', date: D, shift: 'day' })).toBe(false);
+    // 체험 회사로 옮길 때는 눌러 둔 표시를 가져가지 않는다
+    expect(virtualize(s).settings.deptDone).toEqual({});
+  });
+
+  it('남는 부서에서 모자라는 부서로 보낸다. 남자는 품질검사에 넣지 않고, 다시 눌러도 겹치지 않는다', () => {
+    const s = seedRaw();
+    const w1 = cnt(s, 'f1', 'W'), w2 = cnt(s, 'f2', 'W'), m1 = cnt(s, 'f1', 'M'), m2 = cnt(s, 'f2', 'M');
+    need(s, 'f1', 'W', w1 + 2); // 1공장 품질검사 2명 부족
+    need(s, 'f2', 'W', w2 - 3); // 2공장 품질검사 3명 여유
+    need(s, 'f1', 'M', m1); need(s, 'f2', 'M', m2);
+    const r = adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' }) as { moved: number; short: number };
+    expect(r).toMatchObject({ moved: 2, short: 0 });
+    expect([cnt(s, 'f1', 'W'), cnt(s, 'f2', 'W')]).toEqual([w1 + 2, w2 - 2]);
+    const sent = s.assignments.filter((a) => a.postId === W);
+    expect(sent).toHaveLength(2);
+    for (const a of sent) {
+      const p = s.people.find((x) => x.id === a.personId)!;
+      expect(p).toMatchObject({ factoryId: 'f2', gender: 'F' });
+      expect(a).toMatchObject({ source: 'move', factoryId: 'f1' });
+    }
+    const g = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
+    expect(g.people.filter((p) => p.tag === 'support')).toHaveLength(2);
+    expect(g.diff).toBe(0);
+    // 다시 눌러도 같은 결과
+    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 2, short: 0 });
+    expect(s.assignments.filter((a) => a.postId === W)).toHaveLength(2);
+    // 필요 인원을 되돌리고 다시 누르면 보냈던 사람이 제자리로 돌아간다
+    need(s, 'f1', 'W', w1);
+    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 0 });
+    expect(s.assignments.filter((a) => a.postId === W)).toHaveLength(0);
+    expect([cnt(s, 'f1', 'W'), cnt(s, 'f2', 'W')]).toEqual([w1, w2]);
+
+    // 품질검사가 모자라도 남는 남자는 보내지 않는다. BOX&운반이 모자라면 남는 여자를 보낸다
+    const t = seedRaw();
+    need(t, 'f1', 'W', cnt(t, 'f1', 'W') + 1); need(t, 'f2', 'W', cnt(t, 'f2', 'W'));
+    need(t, 'f1', 'M', cnt(t, 'f1', 'M')); need(t, 'f2', 'M', cnt(t, 'f2', 'M') - 1);
+    const men = groupMembers(t, 'f2', D, 'day', 'M').standby.every((p) => p.gender === 'M');
+    const r2 = adminAction(t, NOW, { type: 'autoDept', date: D, shift: 'day' }) as { moved: number; short: number };
+    if (men) expect(r2).toMatchObject({ moved: 0, short: 1 });
+    const u = seedRaw();
+    need(u, 'f1', 'M', cnt(u, 'f1', 'M') + 1); need(u, 'f2', 'M', cnt(u, 'f2', 'M'));
+    need(u, 'f1', 'W', cnt(u, 'f1', 'W') - 1); need(u, 'f2', 'W', cnt(u, 'f2', 'W'));
+    expect(adminAction(u, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 1, short: 0 });
+    const helper = u.assignments.find((a) => a.postId === grpId('f1', 'M'))!;
+    expect(u.people.find((p) => p.id === helper.personId)).toMatchObject({ factoryId: 'f1', role: expect.any(String) });
+    expect(groupMembers(u, 'f1', D, 'day', 'W').count).toBe(cnt(u, 'f1', 'W'));
   });
 });
 

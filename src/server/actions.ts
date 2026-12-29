@@ -2,7 +2,7 @@
 import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from '@/lib/types';
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
-  autoAssign, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
+  autoAssign, autoDept, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
   placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, unassign, toLine, offLine,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
@@ -406,6 +406,9 @@ function runAdmin(s: State, now: number, a: A): unknown {
   const slot = () => ({ factoryId: factoryOf(s, a.factoryId), date: dateOf(a.date), shift: shiftOf(a.shift) });
   switch (a.type) {
     // 부서 단위 배치(관리자): 사람을 부서 · 구분까지만 넣는다
+    // 관리자의 자동 배치: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다
+    case 'autoDept':
+      return autoDept(s, dateOf(a.date), shiftOf(a.shift), now);
     case 'placeGroup':
       placeGroup(s, { ...slot(), group: groupOf(a.group), personId: str(a.personId) }, now);
       return;

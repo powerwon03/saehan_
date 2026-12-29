@@ -246,7 +246,7 @@ export function virtualize(real: State): State {
   s.products = copy(real.products);
   s.standards = copy(real.standards);
   s.plan = copy(real.plan);
-  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {} };
+  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {}, deptDone: {} };
   const realNames = !!real.settings.demoRealNames;
   delete s.settings.demoRealNames;
   // 아웃소싱 업체도 가상 이름으로 바꾼다(실제 이름을 쓰기로 했으면 이름은 그대로). 전화번호와 업체용 주소는 옮기지 않는다.

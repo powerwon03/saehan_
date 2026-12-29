@@ -246,6 +246,9 @@ export function groupNeed(s: State, factoryId: string, date: string, shift: Shif
   return needs(s, factoryId, date, shift).filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0);
 }
 
+/** 관리자가 그 교대의 부서 배치(자동 배치)를 했는지 */
+export const deptPlaced = (s: State, date: string, shift: Shift) => !!s.settings.deptDone?.[`${date}|${shift}`];
+
 /** 그 교대에 그 부서 · 구분에 나와 있는 사람: 배치된 사람(라인이든 부서 단위든) + 자리 없는 정규 근무자 */
 export function groupMembers(s: State, factoryId: string, date: string, shift: Shift, group: Group) {
   const I = ix(s);

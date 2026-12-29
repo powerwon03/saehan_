@@ -1,6 +1,7 @@
 'use client';
 // 배치(관리자 · 지원팀): 한 교대의 모든 부서를 한 화면에. 실제로 쓰는 「부서별 근무자 배치」 양식과 같은 모양이다.
 // 관리자는 사람을 부서 · 구분(남 BOX&운반 / 여 품질검사)까지만 넣고, 어느 라인에 설지는 반장이 「라인 배치」에서 정한다.
+//  · 교대마다 「자동 배치」를 눌러야 사람이 부서별로 들어간다(누르기 전에는 비어 있고, 반장도 시작할 수 없다)
 //  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치) → 그래도 없으면 아웃소싱 업체에 인원수 요청
 //  · 인원이 남으면: 이번 달에 많이 일한 사람부터 휴무 부여
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -66,6 +67,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
   const { need, present, short, spare } = d.summary;
+  const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
   /** 배치표를 글로 만든다(실제 양식과 같은 순서: 부서 → 남 BOX&운반 / 여 품질검사) */
   const text = () => [
@@ -122,17 +124,26 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
 
       <div className="card big-summary" style={{ marginBottom: 14 }}>
         <div><div className="label">필요</div><div className="n">{need}명</div></div>
-        <div><div className="label">총인원</div><div className="n">{present}명</div></div>
+        <div><div className="label">{d.placed ? '총인원' : '나올 사람'}</div><div className="n">{d.placed ? present : d.expected}명</div></div>
         <div>
           <div className="label">결과</div>
-          <div className="n" style={{ color: short ? 'var(--danger)' : 'var(--ok)' }}>
-            {short ? `${short}명 부족` : spare ? `${spare}명 여유` : '딱 맞음'}
-            {short > 0 && spare > 0 && <span style={{ fontSize: 16, color: 'var(--ok)', marginLeft: 10 }}>다른 부서 {spare}명 여유</span>}
-          </div>
+          {d.placed ? (
+            <div className="n" style={{ color: short ? 'var(--danger)' : 'var(--ok)' }}>
+              {short ? `${short}명 부족` : spare ? `${spare}명 여유` : '딱 맞음'}
+              {short > 0 && spare > 0 && <span style={{ fontSize: 16, color: 'var(--ok)', marginLeft: 10 }}>다른 부서 {spare}명 여유</span>}
+            </div>
+          ) : <div className="n" style={{ color: 'var(--text-2)' }}>배치 전</div>}
+        </div>
+        <div className="summary-actions">
+          {d.placed
+            ? <button className="btn" onClick={auto} title="자동으로 보낸 지원을 되돌리고 부서별 인원을 다시 맞춥니다">다시 자동 배치</button>
+            : <button className="btn btn-primary" style={{ minHeight: 48, fontSize: 17 }} onClick={auto}>자동 배치</button>}
         </div>
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
-        여기서는 부서까지만 정합니다. 이름을 누르면 결근 · 휴무 부여 · 다른 부서로 보내기를 할 수 있고, 어느 라인에 설지는 반장이 반장 계정으로 들어가 정합니다.
+        {d.placed
+          ? '여기서는 부서까지만 정합니다. 이름을 누르면 결근 · 휴무 부여 · 다른 부서로 보내기를 할 수 있고, 어느 라인에 설지는 반장이 반장 계정으로 들어가 정합니다.'
+          : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다. 그 뒤에 반장이 라인을 정할 수 있습니다.'}
       </p>
 
       {d.depts.map((dep: Any) => (
@@ -157,6 +168,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                       {p.name}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
                     </button>
                   ))}
+                  {!d.placed && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>나올 사람 {g.expected}명</span>}
                   {g.absent.map((a: Any) => (
                     <span key={a.id} className="slot gone" title={`${KIND_LABEL[a.kind as 'absent']} · 눌러서 취소`}
                       onClick={() => confirm(`${a.name} 님의 ${KIND_LABEL[a.kind as 'absent']} 등록을 취소하고 되돌릴까요?`) && void act({ type: 'cancelAbsence', absenceId: a.id })}>
@@ -167,7 +179,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                     <span key={r.id} className="badge badge-wait" style={{ margin: 2 }}>{r.name} 응답 대기 {minsLeft(r.expiresAt) > 90 ? `${Math.round(minsLeft(r.expiresAt) / 60)}시간` : `${minsLeft(r.expiresAt)}분`}</span>
                   ))}
                 </td>
-                <td className="c-need">{g.count}</td>
+                <td className="c-need">{d.placed ? g.count : <span className="muted">-</span>}</td>
                 <td className="c-need">
                   <span className="need-step" title={g.overridden ? `이 교대에만 정한 값입니다(${g.quota ? '정원' : '라인 기준 합계'} ${g.base}명)`
                     : g.quota ? '정원입니다(관리 → 제품 · 라인에서 바꿉니다). 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.' : '라인별 필요 인원의 합계입니다. 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.'}>
@@ -179,7 +191,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                   </span>
                 </td>
                 <td>
-                  {g.diff < 0 ? (
+                  {!d.placed ? <span className="badge">배치 전</span> : g.diff < 0 ? (
                     <span className="dept-state">
                       <span className="badge badge-danger">{-g.diff}명 부족</span>
                       <button className="btn btn-sm btn-primary" onClick={() => setDlg({ kind: 'fill', dep, g })}>사람 찾기</button>

@@ -223,6 +223,11 @@ export interface Settings {
   avail: Record<string, string[]>;
   /** 아웃소싱 업체의 확인. `업체id|날짜|교대|공장id` → 확인한 시각 */
   agencyConfirm: Record<string, string>;
+  /**
+   * 관리자가 「배치」에서 「자동 배치」를 누른 교대. 키 = 날짜|교대, 값 = 누른 시각.
+   * 누르기 전에는 부서 명단이 비어 보이고, 반장은 그 교대의 라인 배치를 시작할 수 없다.
+   */
+  deptDone?: Record<string, string>;
 }
 
 export interface State {

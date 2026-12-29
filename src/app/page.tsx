@@ -224,7 +224,7 @@ export default function Home() {
                   return (
                     <div key={acc.id} className="saved-item worker pending" aria-disabled="true">
                       <span className="saved-role">{acc.title}</span>
-                      <span className="saved-main"><strong>라인 배치 후 정해집니다</strong><em className="saved-do">{acc.desc}</em></span>
+                      <span className="saved-main"><strong>관리자 자동 배치 후 정해집니다</strong><em className="saved-do">{acc.desc}</em></span>
                       <span className="saved-cred">{acc.id}<br />••••</span>
                     </div>
                   );
@@ -241,7 +241,7 @@ export default function Home() {
                           ? `${acc.desc} · 오늘 ${shiftLabel}`
                           : person ? `${person.factory}${crewText(person)} · ${LANG_LABEL[person.lang] ?? ''} 화면` : ''}
                       </em>
-                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '반장이 「라인 배치」에서 라인에 넣고 확정한 뒤 결근 신고' : acc.desc}</em>}
+                      {acc.kind === 'worker' && person && <em className="saved-do">{before ? '관리자가 「배치」에서 자동 배치한 뒤 결근 신고' : acc.desc}</em>}
                     </span>
                     <span className="saved-cred">{acc.id}<br />••••</span>
                   </button>
@@ -252,7 +252,7 @@ export default function Home() {
               <p className="saved-hint">오늘 휴무 근무자를 고르지 못했습니다. 관리자로 들어가 오른쪽 위 「데모 초기화」를 누른 뒤 처음부터 해 주세요.</p>
             )}
             <ol className="demo-steps" aria-label="시연 순서">
-              <li><b>관리자</b> 데모 초기화 → 「배치」에서 부서별 인원 확인</li>
+              <li><b>관리자</b> 데모 초기화 → 「배치」에서 「자동 배치」</li>
               <li><b>오늘 근무</b> 「오늘 못 나와요」</li>
               <li><b>관리자</b> 부족한 부서의 「사람 찾기」에서 휴무 근무자에게 요청</li>
               <li><b>오늘 휴무</b> 「갈 수 있어요」 → 배치표 복구</li>

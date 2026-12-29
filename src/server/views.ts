@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, recommendAgency, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -74,7 +74,8 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
   // 그 교대 정규 근무자(자리 없음) + 관리자가 부서에 넣어 둔 대체 · 지원 · 아웃소싱 인원
   const rosterOf = (group: Group, x: { personId: string; assignmentId: string | null; name: string; role: string; out: boolean; tag: string }) =>
     ({ ...x, group, groupLabel: GROUP_LABEL[group], gender: GROUP_GENDER[group] });
-  const roster = [
+  const placed = deptPlaced(s, date, shift);
+  const roster = !placed ? [] : [
     ...standbyPeople(s, factoryId, date, shift).map((p) => rosterOf(groupOfPerson(p), { personId: p.id, assignmentId: null, name: p.name, role: p.role, out: false, tag: '' })),
     ...asg.filter((a) => isGrp(a.postId)).map((a) => {
       const p = I.person.get(a.personId);
@@ -134,6 +135,8 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
     hasAssignments: asg.length > 0,
     summary: { need, present, diff: present - need },
     rows, standby, absences, roster,
+    // 관리자가 그 교대의 부서 배치(자동 배치)를 했는지. 하기 전에는 명단이 비어 있다
+    deptPlaced: placed,
     // 관리자가 부서까지만 배치해 아직 라인이 정해지지 않은 사람(roster 에도 들어 있다)
     deptOnly: asg.filter((a) => isGrp(a.postId)).map((a) => ({
       id: a.id, personId: a.personId, name: name(a.personId), out: isOut(a.personId), source: a.source,
@@ -429,6 +432,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   const times = shiftTimes(s, shift);
   const name = (id: string | null) => personName(s, id);
 
+  // 「자동 배치」를 누르기 전에는 그 교대 정규 근무자를 넣지 않고 「나올 사람 N명」으로만 보여 준다
+  const placed = deptPlaced(s, date, shift);
   const depts = s.factories.map((f) => {
     const abs = s.absences.filter((a) => a.date === date && a.shift === shift && a.factoryId === f.id);
     const rows = needs(s, f.id, date, shift);
@@ -450,7 +455,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
             tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0,
           };
         }),
-        ...m.standby.map((p) => ({
+        ...(placed ? m.standby : []).map((p) => ({
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
           tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date),
         })),
@@ -467,7 +472,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
         need, base: groupQuota(s, f.id, group) ?? rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
         quota: groupQuota(s, f.id, group) !== undefined,
         overridden: needOverride(s, date, shift, grpId(f.id, group)) !== undefined,
-        count: people.length, diff: people.length - need, people,
+        count: people.length, diff: people.length - need, people, expected: m.count,
         absent: mine.filter((a) => a.kind !== 'short').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
           id: a.id, personId: a.personId, name: name(a.personId), kind: a.kind, reportedBy: a.reportedBy, status: a.status,
           createdAt: a.createdAt, resolvedName: name(a.resolvedPersonId),
@@ -509,6 +514,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   return {
     date, shift, times, today: seoul(now).date, nowIso: new Date(now).toISOString(), clock: seoul(now).time,
     weekday: WEEKDAY[dow(date)],
+    placed, expected: all.reduce((n, g) => n + g.expected, 0),
     summary: { need, present, short: all.reduce((n, g) => n + Math.max(0, -g.diff), 0), spare: all.reduce((n, g) => n + Math.max(0, g.diff), 0) },
     depts, outsourcing, agencies: s.settings.agencies,
     pendingLeaves: alertsView(s, now).total,
@@ -724,9 +730,8 @@ export function rosterView(s: State, now: number) {
   return {
     cast: {
       date: cast.date, shift: cast.shift, factoryId: cast.factoryId,
-      // 그 교대 배치표에 사람이 들어갔는지(자동 배치를 했는지)
-      // 부서 단위 흐름이면 자동 배치 없이 바로 시작할 수 있다
-      placed: !!cast.dept || (I.asgBoard.get(boardId(cast.date, cast.shift, cast.factoryId)) ?? []).length > 0,
+      // 관리자가 그 교대의 부서 배치(자동 배치)를 했는지
+      placed: deptPlaced(s, cast.date, cast.shift),
       dept: !!cast.dept,
       factory: I.factory.get(cast.factoryId)?.name ?? '',
       worker1: brief(cast.worker1),

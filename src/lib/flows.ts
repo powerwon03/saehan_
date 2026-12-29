@@ -4,7 +4,7 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, dutyOn, effectivePlan, filledAt, groupMembers, groupNeed, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
   outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
@@ -190,6 +190,7 @@ export function toLine(
   s: State, o: { factoryId: string; date: string; shift: Shift; postId: string; personId: string }, now: number,
 ) {
   if (isGrp(o.postId)) throw new FlowError('라인을 골라 주세요.');
+  if (!deptPlaced(s, o.date, o.shift)) throw new FlowError('관리자가 아직 이 교대의 부서 배치를 하지 않았습니다.');
   const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
   const cur = ix(s).asgPD.get(`${o.personId}|${o.date}`)?.[0];
   const here = !!cur && cur.shift === o.shift && cur.factoryId === o.factoryId;
@@ -348,6 +349,57 @@ export function placeForAbsence(s: State, absenceId: string, personId: string, n
   const mine = s.requests.find((r) => r.absenceId === ab.id && r.personId === p.id && r.status === 'sent');
   if (mine) { mine.status = 'accepted'; mine.respondedAt = iso(now); }
   filled(s, ab, p, now);
+}
+
+// ───────────── 부서 자동 배치(관리자) ─────────────
+
+const AUTO_SUPPORT = '자동 배치(지원)';
+
+/**
+ * 관리자의 「자동 배치」: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다.
+ *  ① 각자 자기 부서 · 구분에 넣는다(그 교대 정규 근무자).
+ *  ② 사람이 남는 곳에서 모자라는 곳으로 보낸다(지원). 이번 달 근무일수가 적은 사람부터.
+ *     남자는 품질검사에 넣지 않고, 여자는 BOX&운반도 할 수 있다. 반장 · OP 는 옮기지 않는다.
+ *  ③ 그래도 모자라면 그대로 「부족」으로 남긴다(관리자가 「사람 찾기」로 채운다).
+ * 다시 누르면 앞서 자동으로 보낸 지원(아직 라인에 서지 않은 사람)을 되돌리고 새로 맞춘다.
+ */
+export function autoDept(s: State, date: string, shift: Shift, now: number) {
+  for (const a of [...s.assignments]) {
+    if (a.date === date && a.shift === shift && isGrp(a.postId) && a.reason === AUTO_SUPPORT) delAsg(s, a.id);
+  }
+  s.settings.deptDone = { ...(s.settings.deptDone ?? {}), [`${date}|${shift}`]: iso(now) };
+  touch(s);
+  for (const f of s.factories) getBoard(s, date, shift, f.id);
+
+  type Cell = { factoryId: string; group: Group };
+  const cells: Cell[] = s.factories.flatMap((f) => (['W', 'M'] as Group[]).map((group) => ({ factoryId: f.id, group })));
+  const lack = (c: Cell) => groupNeed(s, c.factoryId, date, shift, c.group) - groupMembers(s, c.factoryId, date, shift, c.group).count;
+  let moved = 0;
+  // 품질검사(여)를 먼저 채운다: 보낼 수 있는 사람이 더 적다
+  for (const target of [...cells.filter((c) => c.group === 'W'), ...cells.filter((c) => c.group === 'M')]) {
+    while (lack(target) > 0) {
+      // 같은 구분의 다른 부서를 먼저, 그다음 다른 구분에서 찾는다
+      const donors = cells.filter((c) => (c.factoryId !== target.factoryId || c.group !== target.group) && lack(c) < 0)
+        .sort((a, b) => Number(a.group !== target.group) - Number(b.group !== target.group));
+      let pick: Person | undefined;
+      for (const c of donors) {
+        pick = groupMembers(s, c.factoryId, date, shift, c.group).standby
+          .filter((p) => target.group === 'M' || p.gender === 'F')
+          .sort((a, b) => monthWorkDays(s, a, date) - monthWorkDays(s, b, date) || (a.id < b.id ? -1 : 1))[0];
+        if (pick) break;
+      }
+      if (!pick) break;
+      const row = rowFor(s, target.factoryId, date, shift, grpId(target.factoryId, target.group));
+      addAsg(s, mkAssignment(s, row, pick, date, shift, 'move', false, AUTO_SUPPORT, now));
+      moved++;
+    }
+  }
+  const all: Cell[] = s.factories.flatMap((f) => (['M', 'W', 'F'] as Group[]).map((group) => ({ factoryId: f.id, group })));
+  return {
+    present: all.reduce((n, c) => n + groupMembers(s, c.factoryId, date, shift, c.group).count, 0),
+    moved,
+    short: all.reduce((n, c) => n + Math.max(0, lack(c)), 0),
+  };
 }
 
 // ───────────── 부서 단위 배치(관리자) ─────────────
@@ -514,6 +566,7 @@ export function pruneSettings(s: State, today: string) {
   const st = s.settings;
   if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
   if (Object.keys(st.avail ?? {}).some((k) => k < addDays(today, -1))) st.avail = keep(st.avail, (k) => k, addDays(today, -1));
+  if (Object.keys(st.deptDone ?? {}).some((k) => k.slice(0, 10) < old)) st.deptDone = keep(st.deptDone, (k) => k.slice(0, 10), old);
   if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);
 }
 

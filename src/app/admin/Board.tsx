@@ -148,7 +148,7 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
       <div className="card roster">
         <div className="roster-head">
           <strong>관리자가 준 명단</strong>
-          <span className="muted">출근 {present}명 · 라인 미정 {roster.length}명</span>
+          <span className="muted">{d.deptPlaced ? `출근 ${present}명 · 라인 미정 ${roster.length}명` : '부서 배치 전'}</span>
         </div>
         {groups.map((g) => (
           <div key={g.key} className="roster-row">
@@ -163,7 +163,8 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
           </div>
         ))}
         <p className="muted roster-hint">
-          {roster.length ? '이름을 누르고 라인을 고르면 들어갑니다. 사람이 모자라면 관리자가 「배치」에서 채워야 여기에 나옵니다.'
+          {!d.deptPlaced ? '관리자가 아직 이 교대의 부서 배치를 하지 않았습니다. 관리자가 「배치」에서 「자동 배치」를 하면 명단이 여기에 나옵니다.'
+            : roster.length ? '이름을 누르고 라인을 고르면 들어갑니다. 사람이 모자라면 관리자가 「배치」에서 채워야 여기에 나옵니다.'
             : present ? '모두 라인에 들어갔습니다. 이름을 누르면 다른 라인으로 옮기거나 뺄 수 있습니다.'
               : '이 교대 명단에 사람이 없습니다. 관리자가 「배치」에서 부서별로 사람을 정하면 여기에 나옵니다.'}
         </p>
@@ -295,7 +296,7 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
                 </button>
               ))}
             </div>
-          ) : <div className="muted rec-empty">명단에 남은 사람이 없습니다. 다른 라인의 이름을 눌러 옮기거나, 관리자에게 사람을 요청하세요.</div>}
+          ) : <div className="muted rec-empty">{d.deptPlaced ? '명단에 남은 사람이 없습니다. 다른 라인의 이름을 눌러 옮기거나, 관리자에게 사람을 요청하세요.' : '관리자가 아직 이 교대의 부서 배치를 하지 않았습니다.'}</div>}
           <div style={{ display: 'flex', marginTop: 14, justifyContent: 'flex-end' }}>
             <button className="btn" onClick={onClose}>닫기</button>
           </div>
