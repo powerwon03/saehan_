@@ -625,6 +625,34 @@ describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는�
   });
 });
 
+describe('자동 배치 뒤 고치기', () => {
+  it('관리자가 손으로 옮긴 사람은 다시 자동 배치해도 그대로이고, 뺀 사람은 원래 자리로 돌아간다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const dept = () => deptView(s, NOW, { date: D, shift: 'day' });
+    const from = dept().depts[1].groups.find((g) => g.group === 'W')!;
+    const who = from.people.find((p) => !p.out && !p.tag)!;
+    expect(who.gender).toBe('F');
+    // 다른 부서 사람을 1공장 품질검사로 옮겨 온다
+    adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'W', personId: who.personId });
+    const moved = () => dept().depts[0].groups.find((g) => g.group === 'W')!.people.find((p) => p.personId === who.personId);
+    expect(moved()).toMatchObject({ tag: 'support' });
+    expect(dept().depts[1].groups.find((g) => g.group === 'W')!.people.some((p) => p.personId === who.personId)).toBe(false);
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    expect(moved()).toMatchObject({ tag: 'support' }); // 손으로 옮긴 것은 지우지 않는다
+    // 반장 명단에도 나온다
+    expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' }).roster.find((p) => p.personId === who.personId)).toMatchObject({ tag: 'support' });
+    // 빼면 원래 부서로 돌아간다
+    adminAction(s, NOW, { type: 'unassign', assignmentId: moved()!.assignmentId });
+    expect(moved()).toBeUndefined();
+    expect(dept().depts[1].groups.find((g) => g.group === 'W')!.people.some((p) => p.personId === who.personId)).toBe(true);
+    // 쉬는 사람을 넣으면 대체 근무로 들어간다
+    const off = offOf(s, 1)[0];
+    adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'W', personId: off });
+    expect(dept().depts[0].groups.find((g) => g.group === 'W')!.people.find((p) => p.personId === off)).toMatchObject({ tag: 'sub' });
+  });
+});
+
 describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', () => {
   const board = (s: State) => boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' });
   const line = (s: State, postId: string) => board(s).rows.find((r) => r.postId === postId)!;

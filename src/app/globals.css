@@ -368,3 +368,5 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .line-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;max-height:40vh;overflow:auto}
 .line-grid .btn{display:flex;justify-content:space-between;gap:8px}
 .line-count{font-weight:500;opacity:.8}
+.slot.add{border:1px dashed var(--border);background:transparent;color:var(--text-2);font-weight:600}
+.slot.add:hover{border-color:var(--navy);color:var(--navy)}

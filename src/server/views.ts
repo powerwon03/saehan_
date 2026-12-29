@@ -445,19 +445,19 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
           const line = isGrp(a.postId) ? '' : I.post.get(a.postId)?.code ?? '';
           if (isOut(a.personId)) {
             const info = outInfo(s, a.personId);
-            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', tag: 'out', line, out: true, monthDays: 0 };
+            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', tag: 'out', line, out: true, monthDays: 0, gender: '' };
           }
           const p = I.person.get(a.personId);
           // 대체 = 쉬는 날 나온 사람, 지원 = 다른 부서 · 다른 구분에서 온 사람
           const tag = a.source === 'sub' ? 'sub' : p && (p.factoryId !== f.id || (isGrp(a.postId) && groupOfPerson(p) !== group)) ? 'support' : '';
           return {
             key: a.id, personId: a.personId, assignmentId: a.id, name: p?.name ?? '(삭제됨)', company: p?.affiliation ?? '', crew: p?.crew ?? '',
-            tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0,
+            tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0, gender: p?.gender ?? '',
           };
         }),
         ...(placed ? m.standby : []).map((p) => ({
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
-          tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date),
+          tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string,
         })),
       ].sort((a, b) => Number(a.out) - Number(b.out) || Number(!!a.tag) - Number(!!b.tag) || a.name.localeCompare(b.name, 'ko'));
       const mine = abs.filter((a) => {
