@@ -248,6 +248,7 @@ const V_MN = ['바트에르덴', '간볼드', '뭉흐바트', '오윤치멕', '�
  * 실제 회사 데이터에서 체험용 데이터를 만든다. 공장·라인·제품·표준 인원·기준 계획과
  * 사람 수·조·역할·숙련도는 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
  * 체험 회사는 비밀번호 없이 들어가므로 실제 이름을 보여 주지 않기 위해서다.
+ * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어)은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
  */
 export function virtualize(real: State): State {
   const s = emptyState();
@@ -258,6 +259,8 @@ export function virtualize(real: State): State {
   s.standards = copy(real.standards);
   s.plan = copy(real.plan);
   s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {} };
+  const realNames = !!real.settings.demoRealNames;
+  delete s.settings.demoRealNames;
   // 아웃소싱 업체도 가상 이름으로 바꾼다. 실제 회사에 없으면 눌러 볼 수 있게 두 곳을 넣는다.
   const realAgencies = real.settings.agencies ?? [];
   s.settings.agencies = (realAgencies.length ? realAgencies : DEMO_AGENCIES).map((a, i) => ({
@@ -270,8 +273,8 @@ export function virtualize(real: State): State {
   let k = 0, vi = 0, mn = 0, ne = 0;
   s.people = people.map((p, i) => {
     // 검사원 일부는 네팔어·베트남어·몽골어 화면을 쓰는 사람으로 둔다(다국어 화면 체험용)
-    const lang: Lang = p.role === LINE_ROLE ? (i % 7 === 1 ? 'ne' : i % 7 === 3 ? 'vi' : i % 7 === 5 ? 'mn' : 'ko') : 'ko';
-    let name = lang === 'ne' ? V_NE[ne++] : lang === 'vi' ? V_VI[vi++] : lang === 'mn' ? V_MN[mn++] : undefined;
+    const lang: Lang = realNames ? p.lang : p.role === LINE_ROLE ? (i % 7 === 1 ? 'ne' : i % 7 === 3 ? 'vi' : i % 7 === 5 ? 'mn' : 'ko') : 'ko';
+    let name = realNames ? p.name : lang === 'ne' ? V_NE[ne++] : lang === 'vi' ? V_VI[vi++] : lang === 'mn' ? V_MN[mn++] : undefined;
     // 준비한 외국 이름이 떨어지면 한국식 가상 이름을 쓴다
     while (!name || used.has(name)) {
       name = V_SUR[k % V_SUR.length] + V_GIVEN[(k * 7 + Math.floor(k / V_SUR.length)) % V_GIVEN.length];

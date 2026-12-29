@@ -297,6 +297,24 @@ describe('시연 준비(체험 회사)', () => {
     expect(cast.worker1).toBeTruthy();
     expect(cast.offWorkers.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('실제 회사에서 켜 두면 체험 회사도 실제 이름을 쓰되, 전화번호와 사번은 가상으로 바꾼다', () => {
+    const real = seedDemo();
+    const off = virtualize(real);
+    expect(off.people.filter((p, i) => p.name === real.people.filter((x) => x.active)[i]?.name).length).toBeLessThan(real.people.length);
+    real.settings.demoRealNames = true;
+    const on = virtualize(real);
+    expect(on.people.map((p) => p.name).sort()).toEqual(real.people.filter((p) => p.active).map((p) => p.name).sort());
+    const byName = new Map(real.people.map((p) => [p.name, p]));
+    for (const p of on.people) {
+      const r = byName.get(p.name)!;
+      expect([p.crew, p.role, p.factoryId, p.lang]).toEqual([r.crew, r.role, r.factoryId, r.lang]);
+      expect(p.phone).toMatch(/^010-0000-\d{4}$/);
+      expect(p.phone).not.toBe(r.phone);
+      expect(p.empNo).not.toBe(r.empNo);
+    }
+    expect(on.settings.demoRealNames).toBeUndefined(); // 체험 회사 설정에는 남기지 않는다
+  });
 });
 
 describe('배치 화면', () => {
