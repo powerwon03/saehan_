@@ -68,7 +68,6 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
   const { need, present, short, spare } = d.summary;
-  const shortAny = d.depts.some((x: Any) => x.groups.some((y: Any) => y.diff < 0));
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
   /** 배치표를 글로 만든다(실제 양식과 같은 순서: 부서 → 남 BOX&운반 / 여 품질검사) */
@@ -207,8 +206,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                   ) : g.diff > 0 ? (
                     <span className="dept-state">
                       <span className="badge badge-ok">{g.diff}명 여유</span>
-                      {shortAny && <button className="btn btn-sm btn-primary" onClick={() => setDlg({ kind: 'rest', dep, g })}>부족한 곳으로</button>}
-                      <button className="btn btn-sm" onClick={() => setDlg({ kind: 'rest', dep, g })}>휴무 부여</button>
+                      <button className="btn btn-sm" onClick={() => setDlg({ kind: 'rest', dep, g })} title="남는 사람을 모자라는 부서로 옮기거나 휴무를 줍니다">옮기기 · 휴무</button>
                     </span>
                   ) : <span className="badge">맞음</span>}
                 </td>
