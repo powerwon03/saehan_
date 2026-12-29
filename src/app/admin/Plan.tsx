@@ -114,6 +114,7 @@ function CellDialog({ d, line, i, act, onClose }: { d: Any; line: Any; i: number
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 12 }}>
           {line.code} <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>{line.name}</span>{' · '}
           {shift.weekday} {md(shift.date)} {shift.shift === 'day' ? '주간' : '야간'}
@@ -150,7 +151,6 @@ function CellDialog({ d, line, i, act, onClose }: { d: Any; line: Any; i: number
           <button className={range === 'rest' ? 'on' : ''} disabled={rest <= 1} onClick={() => setRange('rest')}>이 교대부터 주 끝까지 ({rest}개)</button>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>닫기</button>
           <button className="btn btn-primary" onClick={async () => {
             const cells = (range === 'rest' ? d.shifts.slice(i) : [shift]).map((c: Any) => ({ date: c.date, shift: c.shift }));
             const ok = await act({

@@ -274,6 +274,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" style={{ width: 'min(540px, calc(100vw - 32px))', maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 4 }}>{p.name}</h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
           {dep.name} · {g.label} · {md(d.date)} {d.shift === 'day' ? '주간' : '야간'}
@@ -328,12 +329,11 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
             </div>
           </>
         )}
-        <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          {p.assignmentId && p.out && (
-            <button className="btn danger-text" style={{ marginRight: 'auto' }} onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>요청 취소 (빼기)</button>
-          )}
-          <button className="btn" onClick={onClose}>닫기</button>
-        </div>
+        {p.assignmentId && p.out && (
+          <div style={{ display: 'flex', marginTop: 16 }}>
+            <button className="btn danger-text" onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>요청 취소 (빼기)</button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -361,6 +361,7 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" style={{ width: 'min(560px, calc(100vw - 32px))', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 4 }}>{dep.name} · {g.gender && `${g.gender} `}{g.label} <span className="badge badge-danger">{-g.diff}명 부족</span></h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>{md(d.date)} {d.shift === 'day' ? '주간' : '야간'} · 필요 {g.need}명 / 지금 {g.count}명</p>
 
@@ -418,9 +419,6 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
           ))}
           {!d.agencies.length && <span className="muted" style={{ fontSize: 13 }}>「아웃소싱」 메뉴에서 업체를 먼저 등록하세요.</span>}
         </div>
-        <div style={{ display: 'flex', marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>닫기</button>
-        </div>
       </div>
     </div>
   );
@@ -435,6 +433,7 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" style={{ maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 4 }}>{dep.name} · {g.gender && `${g.gender} `}{g.label} <span className="badge badge-ok">{left}명 여유</span></h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
           이번 달에 많이 일한 사람부터 보여 줍니다. 「휴무 부여」를 누르면 그 사람은 오늘 쉬는 것으로 바뀌고 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
@@ -456,9 +455,6 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
               </div>
             </div>
           ))}
-        </div>
-        <div style={{ display: 'flex', marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>닫기</button>
         </div>
       </div>
     </div>

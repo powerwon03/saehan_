@@ -285,6 +285,7 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
     return (
       <div className="popover" onClick={onClose}>
         <div className="card" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
           <h3 style={{ marginBottom: 12 }}>{lineName(row)} · 빈자리 {when}</h3>
           <div className="dlg-label">명단에서 넣을 사람 고르기</div>
           {list.length ? (
@@ -297,9 +298,6 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
               ))}
             </div>
           ) : <div className="muted rec-empty">{d.deptPlaced ? '명단에 남은 사람이 없습니다. 다른 라인의 이름을 눌러 옮기거나, 관리자에게 사람을 요청하세요.' : '관리자가 아직 이 교대의 부서 배치를 하지 않았습니다.'}</div>}
-          <div style={{ display: 'flex', marginTop: 14, justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={onClose}>닫기</button>
-          </div>
         </div>
       </div>
     );
@@ -312,6 +310,7 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 12 }}>{who.name} {a ? `· ${lineName(pick.row)}` : '· 라인 미정'} {when}</h3>
         <div className="dlg-label">{a ? '다른 라인으로 옮기기' : '어느 라인에 넣을까요?'}</div>
         <div className="line-grid">
@@ -334,10 +333,11 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
             </div>
           </>
         )}
-        <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
-          {a && <button className="btn danger-text" style={{ marginRight: 'auto' }} onClick={() => run({ type: 'offLine', assignmentId: a.id })}>라인에서 빼기</button>}
-          <button className="btn" onClick={onClose}>닫기</button>
-        </div>
+        {a && (
+          <div style={{ display: 'flex', marginTop: 14 }}>
+            <button className="btn danger-text" onClick={() => run({ type: 'offLine', assignmentId: a.id })}>라인에서 빼기</button>
+          </div>
+        )}
       </div>
     </div>
   );

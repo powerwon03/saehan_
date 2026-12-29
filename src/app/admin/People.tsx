@@ -137,6 +137,7 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 12 }}>{person ? `${person.name} 정보 수정` : '신규 입사자 등록'}</h3>
         <div className="form-grid">
           <label>직무코드<input value={f.empNo} onChange={(e) => set('empNo', e.target.value)} placeholder="예: PET1-AW3" /></label>
@@ -187,7 +188,6 @@ function PersonDialog({ d, person, defaultFactory, act, onClose }: { d: Any; per
         )}
         {err && <div className="login-err" style={{ marginTop: 10 }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>닫기</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!f.name.trim()) return setErr('이름을 적어 주세요');
             if (!f.empNo.trim()) return setErr('직무코드를 적어 주세요');

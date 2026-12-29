@@ -190,10 +190,10 @@ function Dialog({ title, onClose, onSave, children }: { title: string; onClose: 
   return (
     <div className="popover" onClick={onClose}>
       <div className="card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
         <h3 style={{ marginBottom: 12 }}>{title}</h3>
         <div className="form-grid">{children}</div>
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>닫기</button>
           <button className="btn btn-primary" onClick={onSave}>저장</button>
         </div>
       </div>

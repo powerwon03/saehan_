@@ -195,6 +195,7 @@ export default function Outsource({ act, refresh, say, go, me }: TabProps) {
       {ask && (
         <div className="popover" onClick={() => setAsk(null)}>
           <div className="card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="dlg-x" aria-label="닫기" onClick={() => setAsk(null)}>×</button>
             <h3 style={{ marginBottom: 4 }}>{md(ask.date)} ({ask.weekday}) {ask.shift === 'day' ? '주간' : '야간'} · {ask.factory}</h3>
             <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>{ask.label} · 필요 {ask.need}명 / 나오는 사람 {ask.have}명 → {ask.short}명 부족</p>
             <div className="dlg-label">요청할 인원</div>
@@ -214,9 +215,6 @@ export default function Outsource({ act, refresh, say, go, me }: TabProps) {
               ))}
               {!d.agencies.length && <span className="muted">먼저 아래에서 업체를 등록하세요.</span>}
             </div>
-            <div style={{ display: 'flex', marginTop: 16, justifyContent: 'flex-end' }}>
-              <button className="btn" onClick={() => setAsk(null)}>닫기</button>
-            </div>
           </div>
         </div>
       )}
@@ -224,13 +222,13 @@ export default function Outsource({ act, refresh, say, go, me }: TabProps) {
       {agency && (
         <div className="popover" onClick={() => setAgency(null)}>
           <div className="card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="dlg-x" aria-label="닫기" onClick={() => setAgency(null)}>×</button>
             <h3 style={{ marginBottom: 12 }}>{agency.id ? `${agency.name} 수정` : '아웃소싱 업체 추가'}</h3>
             <div className="form-grid">
               <label>업체 이름<input value={agency.name} onChange={(e) => setAgency({ ...agency, name: e.target.value })} autoFocus={!agency.id} /></label>
               <label>전화<input value={agency.phone} onChange={(e) => setAgency({ ...agency, phone: e.target.value })} placeholder="010-0000-0000" /></label>
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-              <button className="btn" onClick={() => setAgency(null)}>닫기</button>
               <button className="btn btn-primary" onClick={async () => {
                 if (await act({ type: 'agencySave', id: agency.id, name: agency.name, phone: agency.phone })) setAgency(null);
               }}>저장</button>
