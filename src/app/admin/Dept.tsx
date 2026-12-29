@@ -78,30 +78,36 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
     `총인원 ${present}명`,
   ].join('\n');
 
-  /** 실제 「부서별 근무자 배치」 양식 모양의 엑셀로 내보낸다 */
+  /**
+   * 실제 「부서별 근무자 배치」 엑셀 양식(부서별인원배치현황)과 같은 모양으로 내보낸다.
+   * 양식처럼 이 교대 다음 교대(야간 → 다음 날 주간, 주간 → 그날 야간)도 배치가 끝나 있으면 아래에 함께 넣는다.
+   */
   async function exportForm() {
-    const XLSX = await import('xlsx');
-    const rows: (string | number)[][] = [['부 서 별 근 무 자 배 치'], [`${shiftText}근무`, '', '', '', `${d.date} (${d.weekday})`, '', '', '', '', '', '', '총인원', '', `${present}명`],
-      ['부서', '', '', '', '부 서 별 근 무 자 배 치', '', '', '', '', '', '', '인원', '계', '비고']];
-    for (const dep of d.depts) {
-      const total = dep.groups.reduce((n: number, g: Any) => n + g.count, 0);
-      dep.groups.forEach((g: Any, gi: number) => {
-        const names: string[] = g.people.map((p: Any) => p.name);
-        const lines = Math.max(1, Math.ceil(names.length / 7));
-        for (let i = 0; i < lines; i++) {
-          const part = names.slice(i * 7, i * 7 + 7);
-          rows.push([gi === 0 && i === 0 ? dep.name : '', i === 0 ? g.gender : '', i === 0 ? g.label : '', '', ...part, ...Array(7 - part.length).fill(''),
-            i === 0 ? g.count : '', gi === 0 && i === 0 ? `${total}명` : '', i === 0 && g.diff < 0 ? `${-g.diff}명 부족` : '']);
-        }
+    try {
+      const { buildDeptForm } = await import('@/lib/deptForm');
+      const block = (x: Any) => ({
+        date: x.date as string, shift: x.shift as 'day' | 'night',
+        depts: x.depts.map((dep: Any) => ({
+          name: dep.name as string,
+          groups: dep.groups.map((g: Any) => ({ group: g.group, gender: g.gender, label: g.label, count: g.count, diff: g.diff, names: g.people.map((p: Any) => p.name) })),
+        })),
       });
+      const next = d.shift === 'night' ? { date: addDays(d.date, 1), shift: 'day' } : { date: d.date, shift: 'night' };
+      const after = await get(`/api/admin/dept?${qs(next)}`);
+      const blocks = [block(d), ...(after.placed ? [block(after)] : [])];
+      const data = await buildDeptForm(blocks, d.notice ?? undefined);
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `부서별인원배치현황_${d.date}_${shiftText}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      say(blocks.length > 1 ? '엑셀 양식을 받았습니다(이 교대와 다음 교대).' : '엑셀 양식을 받았습니다.');
+    } catch (e) {
+      say((e as Error).message || '엑셀을 만들지 못했습니다.', true);
     }
-    rows.push([], ['공지사항', '', '1. 개인적인 휴무시 해당부서 팀장&반장님께 선보고 후 최소 근무투입 하루 전에 연락해주시기 바랍니다.'],
-      ['', '', '2. 인원배치 조정 및 인원 조정은 17시 이후에는 불가능합니다.(통근버스 운행 등의 사유)']);
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{ wch: 14 }, { wch: 4 }, { wch: 11 }, { wch: 2 }, ...Array(7).fill({ wch: 11 }), { wch: 6 }, { wch: 7 }, { wch: 12 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, '근무배치표');
-    XLSX.writeFile(wb, `부서별인원배치현황_${d.date}_${shiftText}.xlsx`);
   }
 
   return (

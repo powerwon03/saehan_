@@ -388,3 +388,12 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .popover .card.fit .rec-why{font-size:12px;margin-top:1px}
 .popover .card.fit .rec .btn-sm{min-height:34px;padding:0 12px;font-size:13px}
 .popover .card.fit .exc-grid{grid-template-columns:repeat(4,1fr)}
+/* 반장 라인 배치: 안 쓰는 라인 접기 · 펼치기 */
+.line-plan{display:flex;gap:6px;align-items:center}
+.line-plan select{flex:1 1 auto;min-width:0;padding:4px;border-radius:6px;border:1px solid var(--border);background:transparent}
+.fold-btn{flex:0 0 auto;border:0;background:none;color:var(--text-2);font-size:12px;padding:4px 6px;border-radius:6px;cursor:pointer;white-space:nowrap}
+.fold-btn:hover{background:var(--surface-2);color:var(--navy)}
+.folded{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px;margin:10px 0;font-size:13px}
+.folded strong{margin-right:4px}
+.folded .slot{color:var(--text-2)}
+.folded-hint{flex-basis:100%;font-size:12px}

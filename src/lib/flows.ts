@@ -134,6 +134,7 @@ export function placeManual(
   const p = person(s, o.personId);
   if (!p.active) throw new FlowError('퇴사 처리된 근무자입니다.');
   const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
+  if (p.gender === 'M' && groupOfPost(row.post) === 'W') throw new FlowError('남자는 품질검사에 넣지 않습니다.');
   getBoard(s, o.date, o.shift, o.factoryId);
   const cur = ix(s).asgPD.get(`${p.id}|${o.date}`)?.[0];
   let source: AssignSource = 'manual';
@@ -192,9 +193,12 @@ export function toLine(
   if (isGrp(o.postId)) throw new FlowError('라인을 골라 주세요.');
   if (!deptPlaced(s, o.date, o.shift)) throw new FlowError('관리자가 아직 이 교대의 부서 배치를 하지 않았습니다.');
   const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
+  if (row.status === 'off') throw new FlowError('접어 둔 라인입니다. 먼저 펼쳐 주세요.');
   const cur = ix(s).asgPD.get(`${o.personId}|${o.date}`)?.[0];
   const here = !!cur && cur.shift === o.shift && cur.factoryId === o.factoryId;
   const p = isOut(o.personId) ? null : person(s, o.personId);
+  // BOX&운반은 남녀 모두, 품질검사(라인)는 여자만
+  if ((p ? p.gender : outInfo(s, o.personId).gender) === 'M' && groupOfPost(row.post) === 'W') throw new FlowError('남자는 품질검사에 넣지 않습니다.');
   // 명단 = 이 배치표에 이미 있는 사람(라인이든 부서든) + 그 교대 정규 근무자 가운데 자리 없는 사람
   const waiting = !!p && !cur && standbyPeople(s, o.factoryId, o.date, o.shift).some((x) => x.id === p.id);
   if (!here && !waiting) throw new FlowError('관리자가 준 명단에 없는 사람입니다. 사람이 더 필요하면 관리자에게 요청하세요.');
@@ -225,6 +229,23 @@ export function offLine(s: State, assignmentId: string) {
   if (p && (!p.active || standbyPeople(s, a.factoryId, a.date, a.shift).some((x) => x.id === p.id))) return; // 그 교대 정규 근무자는 명단에 그대로 있다
   const group: Group = p ? groupOfPerson(p) : outInfo(s, a.personId).gender === 'F' ? 'W' : 'M';
   addAsg(s, { ...a, id: uid('as'), postId: grpId(a.factoryId, group), flags: [], counted: false });
+}
+
+/**
+ * 라인 접기 · 펼치기(반장). 접은 라인은 그 교대에 쓰지 않는 라인(쉼)이 되어 필요 인원에서 빠지고,
+ * 그 라인에 있던 사람은 명단(라인 미정)으로 돌아간다. 제품은 그대로 기억해 두었다가 펼치면 다시 쓴다.
+ * 같은 교대(주간 · 야간)의 다음 날에도 접힌 채로 이어진다.
+ */
+export function foldLine(s: State, o: { date: string; shift: Shift; postId: string; fold: boolean }) {
+  const post = ix(s).post.get(o.postId);
+  if (!post || post.kind !== 'line') throw new FlowError('라인만 접을 수 있습니다.');
+  const pl = effectivePlan(s, post, o.date, o.shift);
+  if (pl.status === 'unmanned') throw new FlowError('무인 라인은 접을 수 없습니다.');
+  if (o.fold) {
+    const on = s.assignments.filter((a) => a.postId === post.id && a.date === o.date && a.shift === o.shift);
+    for (const a of on) offLine(s, a.id);
+  }
+  setPlan(s, { date: o.date, shift: o.shift, postId: post.id, productId: pl.productId, status: o.fold ? 'off' : 'run' });
 }
 
 // ───────────── 5.6 결근 처리 ─────────────
@@ -344,6 +365,7 @@ export function placeForAbsence(s: State, absenceId: string, personId: string, n
   const p = person(s, personId);
   if (!p.active) throw new FlowError('퇴사 처리된 근무자입니다.');
   const row = rowFor(s, ab.factoryId, ab.date, ab.shift, ab.postId!);
+  if (p.gender === 'M' && groupOfPost(row.post) === 'W') throw new FlowError('남자는 품질검사에 넣지 않습니다.');
   const standby = scheduledShift(s, p, ab.date) === ab.shift;
   addAsg(s, mkAssignment(s, row, p, ab.date, ab.shift, standby ? 'move' : 'sub', true, '대체 투입', now));
   const mine = s.requests.find((r) => r.absenceId === ab.id && r.personId === p.id && r.status === 'sent');

@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
-  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine,
+  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -482,6 +482,10 @@ function runAdmin(s: State, now: number, a: A): unknown {
       setPlan(s, { date: dateOf(a.date), shift: shiftOf(a.shift), postId: str(a.postId), productId: str(a.productId) || null, status });
       return;
     }
+    // 반장: 안 쓰는 라인을 접어 두거나 다시 펼친다
+    case 'foldLine':
+      foldLine(s, { date: dateOf(a.date), shift: shiftOf(a.shift), postId: str(a.postId), fold: a.fold !== false });
+      return;
     case 'autoAssign': {
       const r = autoAssign(s, factoryOf(s, a.factoryId), dateOf(a.date), shiftOf(a.shift), now);
       return { placed: r.placed, removed: r.removed, standby: r.standby, vacancies: r.vacancies };

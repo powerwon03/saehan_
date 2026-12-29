@@ -9,7 +9,7 @@ export const LEADER_VIEWS = new Set(['board', 'alerts']);
 /** 반장이 할 수 있는 동작(/api/admin/action 의 type) */
 export const LEADER_ACTIONS = new Set([
   'setPlan', 'needSet', 'confirm',
-  'toLine', 'offLine',
+  'toLine', 'offLine', 'foldLine',
   'absence', 'cancelAbsence',
 ]);
 

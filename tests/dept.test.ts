@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, groupOfPerson, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, outsourceGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
@@ -735,6 +735,68 @@ describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', ()
     adminAction(s, NOW, { type: 'offLine', assignmentId: line(s, 'f1-L2').assigned[0].id });
     expect(board(s).roster.some((p) => p.personId === w.personId)).toBe(true);
     expect(s.assignments).toHaveLength(0);
+  });
+
+  it('BOX&운반은 남녀 모두, 품질검사 라인은 여자만 선다', () => {
+    const s = seedDemo();
+    const r = board(s).roster;
+    const man = r.find((p) => p.male)!;
+    const woman = r.find((p) => !p.male && p.group === 'W')!;
+    expect(man).toBeTruthy();
+    const box = s.posts.find((p) => p.factoryId === 'f1' && p.kind === 'fixed' && groupOfPost(p) === 'M')!;
+    // 남자는 품질검사 라인에 못 서고, BOX&운반에는 선다
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: man.personId })).toThrow('남자는 품질검사에 넣지 않습니다');
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: box.id, personId: man.personId });
+    expect(line(s, box.id).assigned.map((x) => x.personId)).toContain(man.personId);
+    // 여자는 품질검사 라인에도, BOX&운반에도 선다
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: woman.personId });
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: box.id, personId: woman.personId });
+    expect(line(s, box.id).assigned.map((x) => x.personId)).toContain(woman.personId);
+    // 관리자가 부서를 옮길 때도 같다
+    expect(() => adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'W', personId: man.personId })).toThrow('남자는 품질검사에 넣지 않습니다');
+    adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'M', personId: woman.personId });
+    expect(deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((g) => g.group === 'M')!.people.some((p) => p.personId === woman.personId)).toBe(true);
+  });
+
+  it('안 쓰는 라인은 접어 두고, 필요해지면 다시 펼친다', () => {
+    const s = seedDemo();
+    const w = board(s).roster.find((p) => p.group === 'W')!;
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: w.personId });
+    const before = line(s, 'f1-L1');
+    const need0 = board(s).summary.need;
+    expect(before.status).toBe('run');
+    expect(before.need).toBeGreaterThan(0);
+    // 접으면 쉬는 라인이 되어 필요 인원에서 빠지고, 서 있던 사람은 명단으로 돌아간다
+    expect(leaderCan({ type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' })).toBe(true);
+    adminAction(s, NOW, { type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' });
+    expect(line(s, 'f1-L1')).toMatchObject({ status: 'off', need: 0, assigned: [], productId: before.productId });
+    expect(board(s).roster.some((p) => p.personId === w.personId)).toBe(true);
+    expect(board(s).summary.need).toBeLessThan(need0);
+    expect(() => adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: w.personId })).toThrow('접어 둔 라인');
+    // 다른 교대(야간)는 그대로다
+    expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'night' }).rows.find((r) => r.postId === 'f1-L1')!.status).toBe('run');
+    // 펼치면 제품 · 필요 인원이 그대로 돌아오고 다시 사람을 넣을 수 있다
+    adminAction(s, NOW, { type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1', fold: false });
+    expect(line(s, 'f1-L1')).toMatchObject({ status: 'run', need: before.need, productId: before.productId });
+    expect(board(s).summary.need).toBe(need0);
+    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: w.personId });
+    expect(line(s, 'f1-L1').assigned.map((x) => x.personId)).toEqual([w.personId]);
+    // 라인이 아닌 자리(운반 · 반장 등)는 접지 못한다
+    const fixed = s.posts.find((p) => p.factoryId === 'f1' && p.kind === 'fixed')!;
+    expect(() => adminAction(s, NOW, { type: 'foldLine', date: D, shift: 'day', postId: fixed.id })).toThrow('라인만 접을 수 있습니다');
+  });
+
+  it('접어 둔 라인은 같은 교대의 다음 날에도 접힌 채로 이어진다', () => {
+    const s = seedDemo();
+    s.plan = s.plan.filter((c) => c.postId !== 'f1-L1'); // 그 라인에 따로 넣어 둔 계획이 없을 때
+    adminAction(s, NOW, { type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' });
+    const on = (date: string) => boardView(s, NOW, { factoryId: 'f1', date, shift: 'day' }).rows.find((r) => r.postId === 'f1-L1')!.status;
+    expect(on(addDays(D, 1))).toBe('off');
+    expect(on(addDays(D, -1))).toBe('run'); // 지난 날은 바뀌지 않는다
+    adminAction(s, NOW, { type: 'foldLine', date: addDays(D, 1), shift: 'day', postId: 'f1-L1', fold: false });
+    expect(on(D)).toBe('off');
+    expect(on(addDays(D, 1))).toBe('run');
+    expect(on(addDays(D, 2))).toBe('run');
   });
 
   it('명단에 없는 사람(쉬는 사람 · 다른 부서 사람)은 넣지 못한다', () => {

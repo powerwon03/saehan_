@@ -205,6 +205,8 @@ export interface Settings {
   planWeeks: Record<string, boolean>;
   /** 주 최대 근로시간을 넘는 사람을 대체 후보에서 아예 뺄지. 기본은 빼지 않고 경고만 한다(24시간 공장) */
   blockOverHours: boolean;
+  /** 「부서별 근무자 배치」 엑셀 양식 맨 아래 공지사항 줄(연락처 등). 없으면 기본 두 줄 */
+  formNotice?: string[];
   /** 그 교대에만 쓰는 필요 인원. `날짜|교대|자리id` → 인원. 자리id 가 `grp:공장:구분` 이면 부서 단위 */
   needOverrides: Record<string, number>;
   /**

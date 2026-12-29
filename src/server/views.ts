@@ -54,6 +54,7 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
           return {
             id: a.id, personId: a.personId, name: outInfo(s, a.personId).name, empNo: '', crew: '', role: '아웃소싱',
             source: a.source, locked: a.locked, flags: a.flags, reason: a.reason, guest: '', out: true,
+            male: outInfo(s, a.personId).gender === 'M',
           };
         }
         const p = I.person.get(a.personId);
@@ -62,6 +63,7 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
           id: a.id, personId: a.personId, name: p?.name ?? '(삭제됨)', empNo: p?.empNo ?? '', crew: p?.crew ?? '',
           role: p?.role ?? '', source: a.source, locked: a.locked, flags: a.flags, reason: a.reason,
           guest: p && p.factoryId !== factoryId ? I.factory.get(p.factoryId)?.name ?? '' : '',
+          male: p?.gender === 'M',
         };
       }),
       vacancies: Math.max(0, r.need - here.length),
@@ -72,8 +74,9 @@ export function boardView(s: State, now: number, q: { factoryId?: string; date?:
   const present = asg.length + standby.length;
   // 관리자가 준 명단 가운데 아직 라인이 없는 사람:
   // 그 교대 정규 근무자(자리 없음) + 관리자가 부서에 넣어 둔 대체 · 지원 · 아웃소싱 인원
+  // male: 남자인지. 남자는 품질검사 라인에 서지 않는다(BOX&운반은 남녀 모두)
   const rosterOf = (group: Group, x: { personId: string; assignmentId: string | null; name: string; role: string; out: boolean; tag: string }) =>
-    ({ ...x, group, groupLabel: GROUP_LABEL[group], gender: GROUP_GENDER[group] });
+    ({ ...x, group, groupLabel: GROUP_LABEL[group], gender: GROUP_GENDER[group], male: (isOut(x.personId) ? outInfo(s, x.personId).gender : I.person.get(x.personId)?.gender) === 'M' });
   const placed = deptPlaced(s, date, shift);
   const roster = !placed ? [] : [
     ...standbyPeople(s, factoryId, date, shift).map((p) => rosterOf(groupOfPerson(p), { personId: p.id, assignmentId: null, name: p.name, role: p.role, out: false, tag: '' })),
@@ -517,6 +520,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     placed, expected: all.reduce((n, g) => n + g.expected, 0),
     summary: { need, present, short: all.reduce((n, g) => n + Math.max(0, -g.diff), 0), spare: all.reduce((n, g) => n + Math.max(0, g.diff), 0) },
     depts, outsourcing, agencies: s.settings.agencies,
+    // 엑셀 양식 맨 아래 공지사항(따로 정해 두지 않았으면 화면에서 기본 두 줄을 쓴다)
+    notice: s.settings.formNotice ?? null,
     pendingLeaves: alertsView(s, now).total,
   };
 }

@@ -1,6 +1,7 @@
 'use client';
 // 라인 배치(반장): 관리자가 먼저 「배치」에서 부서별로 정해 준 명단을 받아, 누가 어느 라인에 설지 손으로 정한다.
 // 공장·교대·날짜 선택, 요약, 관리자가 준 명단(라인 미정), 라인별 생산 제품과 배치, 확정, 결근 등 등록.
+// 안 쓰는 라인은 「접기」로 접어 둔다(필요 인원에서 빠진다). 아래 「접어 둔 라인」에서 누르면 다시 펼쳐진다.
 // 자동 배치 · 쉬는 사람에게 요청 · 아웃소싱 요청은 관리자의 일이라 여기에 없다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
@@ -72,7 +73,9 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
   const key = { factoryId: d.factoryId, date: d.date, shift: d.shift };
   const sel = (patch: Any) => setQ({ factory: d.factoryId, date: d.date, shift: d.shift, ...patch });
 
-  const rows = d.rows.filter((r: Any) => !r.unmanned);
+  const all = d.rows.filter((r: Any) => !r.unmanned);
+  const rows = all.filter((r: Any) => r.status !== 'off');
+  const folded = all.filter((r: Any) => r.status === 'off');
   const { need, present, diff } = d.summary;
   const absences = d.absences
     .filter((a: Any) => a.status !== 'not-needed')
@@ -85,19 +88,19 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
   // 관리자가 준 명단 가운데 아직 라인이 없는 사람(구분별로 묶는다)
   const roster: Any[] = d.roster;
   const groups = [...new Set(roster.map((p) => p.group))].map((g) => ({ key: g as string, people: roster.filter((p) => p.group === g) }));
-  const lines = rows.filter((r: Any) => r.status !== 'off');
+  const lines = rows;
 
-  const setPlan = (row: Any, value: string) => act({
-    type: 'setPlan', date: d.date, shift: d.shift, postId: row.postId,
-    productId: value === 'off' ? row.productId : value || null,
-    status: value === 'off' ? 'off' : 'run',
-  });
+  const setPlan = (row: Any, value: string) => act({ type: 'setPlan', date: d.date, shift: d.shift, postId: row.postId, productId: value || null, status: 'run' });
+  const fold = (row: Any, on: boolean) => {
+    if (on && row.assigned.length && !confirm(`${row.code}에 있는 ${row.assigned.length}명은 명단(라인 미정)으로 돌아갑니다. 접을까요?`)) return;
+    void act({ type: 'foldLine', date: d.date, shift: d.shift, postId: row.postId, fold: on }, on ? `${row.code} 라인을 접었습니다.` : `${row.code} 라인을 펼쳤습니다.`);
+  };
   const setNeed = (row: Any, n: number) => act({ type: 'needSet', date: d.date, shift: d.shift, postId: row.postId, need: Math.max(0, n) });
 
   /** 배치표를 글로 만든다(메신저·문자에 붙여 넣기 좋게) */
   const boardText = () => [
     `[${COMPANY_NAME}] ${factoryName} ${md(d.date)}(${WEEKDAY[dow(d.date)]}) ${shiftText} ${d.times.start}~${d.times.end} 배치표`,
-    ...rows.filter((r: Any) => r.status !== 'off' && (r.need > 0 || r.assigned.length > 0)).map((r: Any) => {
+    ...rows.filter((r: Any) => r.need > 0 || r.assigned.length > 0).map((r: Any) => {
       const people = [...r.assigned.map((a: Any) => a.name), ...Array.from({ length: r.vacancies }, () => '(빈자리)')].join(', ');
       const product = r.kind === 'line' && pname(r.productId) ? ` [${pname(r.productId)}]` : '';
       return `${r.code}${r.kind === 'line' ? '' : ` ${r.name}`}${product}: ${people || '-'}`;
@@ -174,38 +177,36 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
         <thead>
           <tr>
             <th style={{ width: 150 }}>라인</th>
-            <th style={{ width: 200 }}>생산 제품</th>
+            <th style={{ width: 230 }}>생산 제품</th>
             <th style={{ width: 96 }}>필요</th>
             <th>배치</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r: Any) => {
-            const off = r.status === 'off';
             return (
-              <tr key={r.postId} style={{ background: off ? 'var(--off-bg)' : undefined }}>
+              <tr key={r.postId}>
                 <td className="c-line">
                   <strong>{r.code}</strong> <span className="muted">{r.name}</span>
                   {d.hardPosts.includes(r.postId) && <span className="badge badge-warn" style={{ marginLeft: 6 }} title="어려운 라인: 같은 사람이 계속 서지 않게 돌아가며 배정합니다">어려움</span>}
                 </td>
                 <td className="c-plan">
                   {r.kind === 'line' ? (
-                    <select value={off ? 'off' : r.productId ?? ''} onChange={(e) => setPlan(r, e.target.value)} aria-label={`${r.code} 생산 제품`}
-                      style={{ width: '100%', padding: 4, borderRadius: 6, border: '1px solid var(--border)', background: 'transparent' }}>
-                      <option value="">제품 미정</option>
-                      {d.products.map((p: Any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      <option value="off">— 쉼 —</option>
-                    </select>
+                    <span className="line-plan">
+                      <select value={r.productId ?? ''} onChange={(e) => setPlan(r, e.target.value)} aria-label={`${r.code} 생산 제품`}>
+                        <option value="">제품 미정</option>
+                        {d.products.map((p: Any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                      <button className="fold-btn" onClick={() => fold(r, true)} aria-label={`${r.code} 라인 접기`} title="지금 안 쓰는 라인이면 접어 두세요. 필요 인원에서 빠지고, 아래에서 다시 펼칠 수 있습니다.">접기</button>
+                    </span>
                   ) : <span className="muted">{r.role}</span>}
                 </td>
                 <td className="c-need">
-                  {off ? <span className="muted">-</span> : (
-                    <span className="need-step" title="이 교대에만 적용됩니다. 같은 제품이어도 현장 상황에 맞게 바꾸세요. (0명 = 옆 라인 담당자가 함께 봄)">
-                      <button aria-label={`${r.code} 필요 인원 줄이기`} disabled={r.need <= 0} onClick={() => setNeed(r, r.need - 1)}>−</button>
-                      <span>{r.need}<span className="c-need-unit">명 필요</span></span>
-                      <button aria-label={`${r.code} 필요 인원 늘리기`} onClick={() => setNeed(r, r.need + 1)}>+</button>
-                    </span>
-                  )}
+                  <span className="need-step" title="이 교대에만 적용됩니다. 같은 제품이어도 현장 상황에 맞게 바꾸세요. (0명 = 옆 라인 담당자가 함께 봄)">
+                    <button aria-label={`${r.code} 필요 인원 줄이기`} disabled={r.need <= 0} onClick={() => setNeed(r, r.need - 1)}>−</button>
+                    <span>{r.need}<span className="c-need-unit">명 필요</span></span>
+                    <button aria-label={`${r.code} 필요 인원 늘리기`} onClick={() => setNeed(r, r.need + 1)}>+</button>
+                  </span>
                 </td>
                 <td className="c-people">
                   {r.assigned.map((a: Any) => (
@@ -225,6 +226,18 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
           })}
         </tbody>
       </table>
+
+      {folded.length > 0 && (
+        <div className="card folded">
+          <strong>접어 둔 라인 {folded.length}개</strong>
+          {folded.map((r: Any) => (
+            <button key={r.postId} className="slot" onClick={() => fold(r, false)} aria-label={`${r.code} 라인 펼치기`} title={pname(r.productId) || undefined}>
+              {r.code} <span className="slot-line">펼치기</span>
+            </button>
+          ))}
+          <span className="muted folded-hint">지금 안 쓰는 라인입니다. 누르면 다시 펼쳐져 제품 · 인원을 정할 수 있습니다.</span>
+        </div>
+      )}
 
       <p className="muted" style={{ fontSize: 13 }}>
         빈자리를 누르면 명단에서 넣을 사람을 고릅니다. 라인에 있는 이름을 누르면 다른 라인으로 옮기거나 빼고, 결근 · 병가 · 조퇴 · 지각을 등록할 수 있습니다.
@@ -281,7 +294,9 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
   // 빈자리를 눌렀을 때: 명단에서 넣을 사람을 고른다(그 자리와 같은 구분을 먼저 보여 준다)
   if (!pick.a && !pick.p) {
     const row = pick.row;
-    const list = [...roster.filter((p) => p.group === row.group), ...roster.filter((p) => p.group !== row.group)];
+    // 품질검사 라인에는 여자만 선다(BOX&운반은 남녀 모두)
+    const can = roster.filter((p) => !(p.male && row.group === 'W'));
+    const list = [...can.filter((p) => p.group === row.group), ...can.filter((p) => p.group !== row.group)];
     return (
       <div className="popover" onClick={onClose}>
         <div className="card fit" onClick={(e) => e.stopPropagation()}>
@@ -314,13 +329,13 @@ function PickDialog({ d, pick, roster, lines, act, onClose }: {
         <h3 style={{ marginBottom: 12 }}>{who.name} {a ? `· ${lineName(pick.row)}` : '· 라인 미정'} {when}</h3>
         <div className="dlg-label">{a ? '다른 라인으로 옮기기' : '어느 라인에 넣을까요?'}</div>
         <div className="line-grid fit-scroll">
-          {lines.filter((r) => r.postId !== pick.row?.postId).map((r) => (
+          {lines.filter((r) => r.postId !== pick.row?.postId && !(who.male && r.group === 'W')).map((r) => (
             <button key={r.postId} className={`btn btn-sm ${r.vacancies > 0 ? 'btn-primary' : ''}`} onClick={() => run({ type: 'toLine', ...key, postId: r.postId, personId: who.personId })}>
               <span>{lineName(r)}</span><span className="line-count">{r.assigned.length}/{r.need}</span>
             </button>
           ))}
         </div>
-        <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>색이 진한 라인은 빈자리가 있는 곳입니다(지금 인원/필요 인원).</p>
+        <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>색이 진한 라인은 빈자리가 있는 곳입니다(지금 인원/필요 인원).{who.male && ' 품질검사 라인은 여자만 설 수 있어 나오지 않습니다.'}</p>
         {out ? (
           <p className="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>관리자가 아웃소싱 업체에 요청한 인원입니다. 업체에서 오는 분이 이 자리에 섭니다.</p>
         ) : (
