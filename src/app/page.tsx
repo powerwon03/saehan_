@@ -17,7 +17,7 @@ interface Acc {
 const DEMO_PW = '1234';
 const ACCOUNTS: Acc[] = [
   { id: 'admin', password: DEMO_PW, kind: 'admin', role: 'admin', title: '관리자', desc: '부서별 배치, 부족 인원 채우기, 휴무 부여' },
-  { id: 'leader', password: DEMO_PW, kind: 'leader', role: 'leader', title: '반장', desc: '필요 인원수 보내기, 라인 배치: 어느 라인에 설지 정하기' },
+  { id: 'leader', password: DEMO_PW, kind: 'leader', role: 'leader', title: '반장', desc: '생산 배대 올리기, 필요 인원수를 관리자에게 보내기' },
   { id: 'worker1', password: DEMO_PW, kind: 'worker', role: 'working', title: '오늘 근무', desc: '「오늘 못 나와요」 결근 신고' },
   { id: 'worker2', password: DEMO_PW, kind: 'worker', role: 'sub1', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
   { id: 'worker3', password: DEMO_PW, kind: 'worker', role: 'sub2', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
@@ -252,11 +252,11 @@ export default function Home() {
               <p className="saved-hint">오늘 휴무 근무자를 고르지 못했습니다. 관리자로 들어가 오른쪽 위 「데모 초기화」를 누른 뒤 처음부터 해 주세요.</p>
             )}
             <ol className="demo-steps" aria-label="시연 순서">
-              <li><b>관리자</b> 데모 초기화 → 「배치」에서 「자동 배치」</li>
+              <li><b>반장</b> 「인원수」에서 생산 배대 올리기 → 필요 인원수 보내기</li>
+              <li><b>관리자</b> 「배치」에서 「자동 배치」</li>
               <li><b>오늘 근무</b> 「오늘 못 나와요」</li>
               <li><b>관리자</b> 부족한 부서의 「사람 찾기」에서 휴무 근무자에게 요청</li>
               <li><b>오늘 휴무</b> 「갈 수 있어요」 → 배치표 복구</li>
-              <li><b>반장</b> 「라인 배치」에서 명단의 사람을 라인에 넣기 → 확정</li>
             </ol>
             <button type="button" className="w-link saved-more" disabled={busy !== null} onClick={() => setPicking(true)}>
               다른 근무자로 들어가기 (명단에서 이름 찾기) →

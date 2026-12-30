@@ -127,6 +127,8 @@ export function personName(s: State, personId: string | null | undefined): strin
 
 export type Group = 'M' | 'W' | 'F';
 export const GROUPS: Group[] = ['M', 'W', 'F'];
+/** 배치하는 구분. 반장 · OP 는 변동이 없어 배치(필요 인원 · 자동 배치 · 배치표)에서 뺀다 */
+export const PLACE_GROUPS: Group[] = ['M', 'W'];
 export const groupOfRole = (role: string): Group => (role === LINE_ROLE ? 'W' : role === '운반' || role === 'BOX' ? 'M' : 'F');
 export const groupOfPost = (post: Post): Group => (isGrp(post.id) ? grpInfo(post.id).group : post.kind === 'line' ? 'W' : groupOfRole(post.role));
 export const groupOfPerson = (p: Person): Group => groupOfRole(p.role);

@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, recommendAgency, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -440,7 +440,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   const depts = s.factories.map((f) => {
     const abs = s.absences.filter((a) => a.date === date && a.shift === shift && a.factoryId === f.id);
     const rows = needs(s, f.id, date, shift);
-    const groups = GROUPS.map((group) => {
+    // 반장 · OP 는 변동이 없어 배치 화면과 합계에서 뺀다
+    const groups = PLACE_GROUPS.map((group) => {
       const m = groupMembers(s, f.id, date, shift, group);
       const need = groupNeed(s, f.id, date, shift, group);
       const people = [
@@ -484,7 +485,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
           s.requests.filter((r) => r.absenceId === a.id && (r.status === 'sent' || r.status === 'declined' || r.status === 'expired'))
             .map((r) => ({ id: r.id, personId: r.personId, name: name(r.personId), status: r.status, expiresAt: r.expiresAt }))),
       };
-    }).filter((g) => g.group !== 'F' || g.need > 0 || g.count > 0);
+    });
     return {
       factoryId: f.id, name: f.name, crews: crewsOn(s.settings, f, date, shift),
       status: I.board.get(boardId(date, shift, f.id))?.status ?? 'draft', groups,
@@ -540,10 +541,11 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
   const factory = ix(s).factory.get(q.factoryId ?? '') ?? s.factories[0];
   return {
     factoryId: factory.id, factory: factory.name, date,
+    factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
     shifts: (['day', 'night'] as Shift[]).map((shift) => ({
       shift, times: shiftTimes(s, shift), placed: deptPlaced(s, date, shift),
       sentAt: s.settings.sentNeed?.[`${date}|${shift}|${factory.id}`]?.at ?? null,
-      groups: GROUPS.map((group) => ({ group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group], need: groupNeed(s, factory.id, date, shift, group) })),
+      groups: PLACE_GROUPS.map((group) => ({ group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group], need: groupNeed(s, factory.id, date, shift, group) })),
     })),
   };
 }
@@ -678,16 +680,15 @@ export function workerView(s: State, now: number, personId: string) {
   const cur = monthOf(todayDate);
   const months = [0, -1, -2].map((n) => {
     const m = addMonths(cur, n);
-    const list = (I.asgPerson.get(p.id) ?? []).filter(
-      (a) => monthOf(a.date) === m && a.date <= todayDate && I.board.get(boardId(a.date, a.shift, a.factoryId))?.status === 'confirmed',
-    );
+    // 나온 날: 배치가 있으면 그 교대, 없으면 조 편성대로(결근 · 휴무 신고한 날은 뺀다). 반장의 「확정」은 이제 없다
+    const duty = daysInMonth(m).filter((d) => d <= todayDate).map((d) => dutyOn(s, p, d)).filter(Boolean);
     return {
       month: m,
-      days: list.length,
-      day: list.filter((a) => a.shift === 'day').length,
-      night: list.filter((a) => a.shift === 'night').length,
-      hours: list.length * s.settings.shiftHours,
-      subs: list.filter((a) => a.source === 'sub').length,
+      days: duty.length,
+      day: duty.filter((x) => x === 'day').length,
+      night: duty.filter((x) => x === 'night').length,
+      hours: duty.length * s.settings.shiftHours,
+      subs: (I.asgPerson.get(p.id) ?? []).filter((a) => monthOf(a.date) === m && a.date <= todayDate && a.source === 'sub').length,
       missed: s.absences.filter((a) => a.personId === p.id && monthOf(a.date) === m).length,
     };
   });

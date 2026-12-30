@@ -59,7 +59,7 @@ export default function Master({ act, refresh, say, me }: TabProps) {
               </tbody>
             </table>
           </div>
-          <p className="muted" style={{ fontSize: 13 }}>라인 배치 화면과 엑셀 생산계획은 여기 있는 제품만 고를 수 있습니다. 필요 인원은 배치 화면에서 − / + 로 정합니다.</p>
+          <p className="muted" style={{ fontSize: 13 }}>엑셀 생산계획은 여기 있는 제품만 고를 수 있습니다. 필요 인원은 배치 화면에서 − / + 로 정합니다.</p>
         </div>
 
         <div>
@@ -137,7 +137,7 @@ export default function Master({ act, refresh, say, me }: TabProps) {
             반장 계정 {leaderSet ? <span className="badge badge-ok">사용 중</span> : <span className="badge badge-warn">비밀번호 미정</span>}
           </h2>
           <p className="muted" style={{ fontSize: 13, margin: '0 0 10px' }}>
-            반장은 아이디 <strong>leader</strong>(또는 「반장」)와 아래 비밀번호로 로그인하고, 「라인 배치」 화면만 씁니다.
+            반장은 아이디 <strong>leader</strong>(또는 「반장」)와 아래 비밀번호로 로그인하고, 「인원수」 화면만 씁니다.
             {leaderSet ? ' 새로 정하면 전에 쓰던 비밀번호는 못 쓰고, 잠긴 계정도 풀립니다.' : ' 비밀번호를 정해야 반장이 로그인할 수 있습니다.'}
           </p>
           <form className="inline-form" onSubmit={async (e) => {

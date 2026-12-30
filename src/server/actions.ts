@@ -446,7 +446,8 @@ function runAdmin(s: State, now: number, a: A): unknown {
         const v = by[shift] as A | undefined;
         if (!v || typeof v !== 'object') continue;
         const need: Partial<Record<Group, number>> = {};
-        for (const g of ['M', 'W', 'F'] as Group[]) if (v[g] !== undefined && v[g] !== null && v[g] !== '') need[g] = int(v[g], 0, 99);
+        // 반장 · OP 는 변동이 없어 받지 않는다
+        for (const g of ['M', 'W'] as Group[]) if (v[g] !== undefined && v[g] !== null && v[g] !== '') need[g] = int(v[g], 0, 99);
         if (Object.keys(need).length) done.push(sendNeed(s, { factoryId, date, shift, need }, now));
       }
       if (!done.length) throw new FlowError('보낼 인원수를 입력하세요.');

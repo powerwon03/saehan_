@@ -42,7 +42,7 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     const v = deptView(s, NOW, { date: D, shift: 'day' });
     expect(v.depts.map((d) => d.factoryId)).toEqual(['f1', 'f2']);
     const f1 = v.depts[0];
-    expect(f1.groups.map((g) => g.group)).toEqual(['M', 'W', 'F']);
+    expect(f1.groups.map((g) => g.group)).toEqual(['M', 'W']); // 반장 · OP 는 변동이 없어 배치에서 뺀다
     for (const g of f1.groups) {
       expect(g.need).toBe(groupNeed(s, 'f1', D, 'day', g.group));
       expect(g.count).toBe(groupMembers(s, 'f1', D, 'day', g.group).count);
@@ -288,6 +288,20 @@ describe('쉬는 날 「나올 수 있어요」(휴일 대체 근무)', () => {
     expect(isAvail(s, last.personId, D)).toBe(false);
     const working = s.people.find((p) => p.factoryId === 'f1' && p.crew === 'A')!;
     expect(() => workerAction(s, NOW, working.id, { type: 'avail', date: D, on: true })).toThrow('근무일');
+  });
+});
+
+describe('근무자 화면: 반장의 확정이 없어도 나온 날을 센다', () => {
+  it('이번 달 근무 기록은 조 편성대로 나온 날이고, 결근한 날은 빠진다', () => {
+    const s = seedDemo();
+    const p = s.people.find((x) => x.factoryId === 'f1' && x.crew === 'A' && x.role === '검사원')!;
+    const days = (st: State) => workerView(st, NOW, p.id)!.months[0];
+    const before = days(s);
+    expect(s.boards.every((b) => b.status !== 'confirmed')).toBe(true);
+    expect(before.days).toBeGreaterThan(0);
+    expect(before.days).toBe(before.day + before.night);
+    reportAbsence(s, { personId: p.id, date: D, shift: 'day', kind: 'absent', reportedBy: 'support' }, NOW);
+    expect(days(s).days).toBe(before.days - 1);
   });
 });
 
@@ -747,7 +761,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(v.shifts.map((x) => x.shift)).toEqual(['day', 'night']);
     for (const x of v.shifts) {
       expect(x).toMatchObject({ sentAt: null, placed: false });
-      expect(x.groups.map((g) => g.group)).toEqual(['M', 'W', 'F']);
+      expect(x.groups.map((g) => g.group)).toEqual(['M', 'W']); // 반장 · OP 는 적지 않는다
       for (const g of x.groups) expect(g.need).toBe(groupNeed(s, 'f1', D, x.shift, g.group));
     }
     // 반장 계정으로 볼 수 있고 보낼 수 있다
@@ -757,12 +771,14 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
 
   it('보내기 전에는 관리자 화면이 그대로이고, 보내면 필요 인원이 바뀌며 보낸 기록이 남는다', () => {
     const s = seedRaw();
-    const w0 = cell(s, 0, 'W').need, m0 = cell(s, 0, 'M').need, f0 = cell(s, 0, 'F').need;
+    const w0 = cell(s, 0, 'W').need, m0 = cell(s, 0, 'M').need;
+    const f0 = groupNeed(s, 'f1', D, 'day', 'F');
     const night0 = groupNeed(s, 'f1', D, 'night', 'W');
     expect(sentOf(s)).toMatchObject({ factory: '1공장', at: null, change: '' });
-    const r = send(s, { day: { M: m0 + 1, W: w0 - 2, F: f0 }, night: { W: night0 } });
+    const r = send(s, { day: { M: m0 + 1, W: w0 - 2, F: f0 + 5 }, night: { W: night0 } });
     expect(r).toEqual({ changed: 2, replaced: false });
-    expect([cell(s, 0, 'M').need, cell(s, 0, 'W').need, cell(s, 0, 'F').need]).toEqual([m0 + 1, w0 - 2, f0]);
+    expect([cell(s, 0, 'M').need, cell(s, 0, 'W').need]).toEqual([m0 + 1, w0 - 2]);
+    expect(groupNeed(s, 'f1', D, 'day', 'F')).toBe(f0); // 반장 · OP 수는 보내도 받지 않는다
     expect(cell(s, 0, 'W').overridden).toBe(true);
     // 다른 부서 · 다른 교대는 그대로다
     expect(groupNeed(s, 'f1', D, 'night', 'W')).toBe(night0);
@@ -888,7 +904,7 @@ describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', ()
     expect(before.status).toBe('run');
     expect(before.need).toBeGreaterThan(0);
     // 접으면 쉬는 라인이 되어 필요 인원에서 빠지고, 서 있던 사람은 명단으로 돌아간다
-    expect(leaderCan({ type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' })).toBe(true);
+    expect(leaderCan({ type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' })).toBe(false); // 반장 화면에서 라인 배치를 뺐다
     adminAction(s, NOW, { type: 'foldLine', date: D, shift: 'day', postId: 'f1-L1' });
     expect(line(s, 'f1-L1')).toMatchObject({ status: 'off', need: 0, assigned: [], productId: before.productId });
     expect(board(s).roster.some((p) => p.personId === w.personId)).toBe(true);

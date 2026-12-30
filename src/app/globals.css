@@ -417,3 +417,17 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .sent-row{display:flex;gap:10px;align-items:baseline}
 .sent-f{flex:0 0 auto;min-width:64px;font-weight:700}
 .sent-change{margin-left:8px;color:var(--text);font-weight:600}
+/* 반장 「인원수」 화면: ① 배대 올리기 ② 산출 인원 ③ 보내기 */
+.need-card{margin-bottom:14px;padding:16px 18px}
+.need-step-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:17px}
+.need-no{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:14px;font-weight:800}
+.need-drop{display:block;width:100%;padding:26px 12px;border:2px dashed var(--border);border-radius:10px;background:var(--surface-2);color:var(--text-2);font:inherit;font-weight:600;cursor:pointer}
+.need-drop:hover{border-color:var(--navy-2);color:var(--navy)}
+.need-file{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.need-sheet{max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:8px}
+.need-sheet table{border-collapse:collapse;font-size:12px;white-space:nowrap}
+.need-sheet td{border:1px solid var(--border);padding:3px 8px;min-width:28px;height:22px}
+.need-sheet tr:first-child td{background:var(--surface-2);font-weight:700}
+.need-note{font-size:13px;margin:10px 0 0}
+.need-send{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:13px}
+.need-send .btn{min-height:46px;padding:0 28px;font-size:16px}

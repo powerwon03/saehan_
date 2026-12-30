@@ -1,14 +1,14 @@
 'use client';
 // 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 휴무 승인 · 근로자 관리 · 아웃소싱
-// 「배치」는 관리자(지원팀)가 부서까지만 정하는 화면이고, 「라인 배치」는 반장이 어느 라인에 설지 정하는 화면이다.
-// 그래서 계정에 따라 메뉴가 다르다: 관리자(admin)에게는 「라인 배치」가 없고, 반장(leader)에게는 「라인 배치」만 있다.
+// 순서: 반장이 「인원수」에서 생산 배대를 보고 필요한 인원수를 보낸다 → 관리자(지원팀)가 「배치」에서 그 수에 맞춰 사람을 정한다.
+// 그래서 계정에 따라 메뉴가 다르다: 반장(leader)에게는 「인원수」만 있고, 관리자(admin)에게는 그 메뉴가 없다.
 // 서버도 같은 기준으로 막는다(src/server/roles.ts).
 // 가끔 쓰는 것(제품 · 라인, 관리자 비밀번호, 엑셀 가져오기)은 오른쪽 위 「관리」 버튼 안에 모았다.
 // 「설정」 메뉴는 뺐다. 근무시간·교대 주기·배치 점수 등을 고치는 화면은 SettingsTab.tsx 에 그대로 있다.
-// 「생산계획」 메뉴도 뺐다. 라인별 생산 제품은 「라인 배치」에서 교대마다 고른다. 주 단위로 적는 화면은 Plan.tsx 에 그대로 있다.
+// 「생산계획」 메뉴도 뺐다(주 단위로 적는 화면은 Plan.tsx 에 그대로 있다). 반장의 「라인 배치」 화면도 뺐다: 누가 어느 라인에 설지는 시스템에서 정하지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, post, type Any } from '../client';
-import Board from './Board';
+import Need from './Need';
 import Dept from './Dept';
 import Leaves from './Leaves';
 import People from './People';
@@ -30,7 +30,7 @@ const TABS: [string, string][] = [
   ['dept', '배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
 ];
 /** 반장 계정의 메뉴 */
-const LEADER_TABS: [string, string][] = [['board', '라인 배치']];
+const LEADER_TABS: [string, string][] = [['need', '인원수']];
 const SAVE_LABEL: Record<string, string> = { loading: '불러오는 중', saved: '저장됨', saving: '저장 중', error: '저장 재시도 중' };
 
 export default function Admin() {
@@ -55,7 +55,7 @@ export default function Admin() {
     get('/api/me').then((m) => {
       const role = m.session?.role;
       if (role !== 'admin' && role !== 'leader') window.location.replace('/');
-      else { if (role === 'leader') setTab('board'); setMe(m); setSaving('saved'); }
+      else { if (role === 'leader') setTab('need'); setMe(m); setSaving('saved'); }
     }).catch((e) => say(e.message, true));
   }, [say]);
 
@@ -82,9 +82,9 @@ export default function Admin() {
       setPending(a.total);
       const fresh = a.reports.filter((r: Any) => seenReports.current && !seenReports.current.has(r.id));
       seenReports.current = new Set([...(seenReports.current ?? []), ...a.reports.map((r: Any) => r.id)]);
-      if (fresh.length) {
-        const where = me.session.role === 'leader' ? '아래 「결근 · 예외 상황」에서 확인하세요.' : '휴무 승인 메뉴에서 확인하세요.';
-        say(`${fresh.map((r: Any) => r.name).join(', ')} 님이 「오늘 못 나와요」를 눌렀습니다. ${where}`, true);
+      // 결근 신고는 관리자가 처리한다(반장 화면에는 알리지 않는다)
+      if (fresh.length && me.session.role !== 'leader') {
+        say(`${fresh.map((r: Any) => r.name).join(', ')} 님이 「오늘 못 나와요」를 눌렀습니다. 휴무 승인 메뉴에서 확인하세요.`, true);
       }
     }).catch(() => { /* 다음에 다시 */ });
   }, [me, refresh, say]);
@@ -136,7 +136,7 @@ export default function Admin() {
       </header>
       {me.storage?.note && <div className="notice-bar">{me.storage.note}</div>}
       <main className="admin-main">
-        {leader && <Board {...props} onPending={setPending} />}
+        {leader && <Need {...props} />}
         {!leader && tab === 'dept' && <Dept {...props} onPending={setPending} />}
         {!leader && tab === 'leaves' && <Leaves {...props} />}
         {!leader && tab === 'people' && <People {...props} />}

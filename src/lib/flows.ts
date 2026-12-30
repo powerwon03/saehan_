@@ -416,7 +416,8 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
       moved++;
     }
   }
-  const all: Cell[] = s.factories.flatMap((f) => (['M', 'W', 'F'] as Group[]).map((group) => ({ factoryId: f.id, group })));
+  // 반장 · OP 는 배치에서 빼므로 세지 않는다
+  const all = cells;
   return {
     present: all.reduce((n, c) => n + groupMembers(s, c.factoryId, date, shift, c.group).count, 0),
     moved,
