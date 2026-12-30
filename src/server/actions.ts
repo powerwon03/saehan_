@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, confirmBoard, decideLeave, FlowError, giveRest, placeForAbsence,
-  placeGroup, placeManual, pruneSettings, seenNeed, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
+  placeGroup, placeManual, pruneSettings, seenNeed, setPlace, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -395,8 +395,12 @@ function runAdmin(s: State, now: number, a: A): unknown {
   switch (a.type) {
     // 부서 단위 배치(관리자): 사람을 부서 · 구분까지만 넣는다
     // 관리자의 자동 배치: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다
-    case 'autoDept':
-      return autoDept(s, dateOf(a.date), shiftOf(a.shift), now);
+    case 'autoDept': {
+      const r = autoDept(s, dateOf(a.date), shiftOf(a.shift), now);
+      // 관리자가 직접 자동 배치를 눌렀으면 새 수를 본 것이므로 바뀐 칸의 색을 지운다
+      seenNeed(s, dateOf(a.date), shiftOf(a.shift));
+      return r;
+    }
     // 자동 배치 뒤 고치기: 사람을 다른 사람으로 바꾼다
     case 'swapPerson':
       return swapPerson(s, { date: dateOf(a.date), shift: shiftOf(a.shift), personId: str(a.personId), withId: str(a.withId) }, now);
@@ -453,6 +457,16 @@ function runAdmin(s: State, now: number, a: A): unknown {
     case 'personCrew': {
       if (!CREWS.includes(a.crew as Crew)) throw new FlowError('조를 확인하세요.');
       setCrew(s, str(a.id), a.crew as Crew, today);
+      return;
+    }
+    // 근로자 관리 목록에서 근무부서 · 근무조 · 직무코드를 바로 고친다
+    case 'personPlace': {
+      if (a.crew !== undefined && !CREWS.includes(a.crew as Crew)) throw new FlowError('조를 확인하세요.');
+      setPlace(s, str(a.id), {
+        ...(a.factoryId !== undefined ? { factoryId: str(a.factoryId) } : {}),
+        ...(a.crew !== undefined ? { crew: a.crew as Crew } : {}),
+        ...(a.empNo !== undefined ? { empNo: str(a.empNo, 20) } : {}),
+      }, today);
       return;
     }
     case 'hardPost': {

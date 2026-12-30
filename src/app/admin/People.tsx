@@ -6,13 +6,14 @@ import { get, type Any } from '../client';
 import type { TabProps } from './page';
 import { CREW_SHORT, LINE_ROLE, ROLES } from '@/lib/labels';
 import Eval from './Eval';
+import RestOrder from './RestOrder';
 
 const CREWS = ['A', 'B', 'C', 'DAY'] as const;
 const CREW_NAME: Record<string, string> = { A: 'A조', B: 'B조', C: 'C조', DAY: '주간 고정' };
 
 export default function People({ act, refresh, say, go }: TabProps) {
   const [d, setD] = useState<Any>(null);
-  const [view, setView] = useState<'list' | 'eval'>('list');
+  const [view, setView] = useState<'list' | 'eval' | 'rest'>('list');
   const [status, setStatus] = useState<'active' | 'left' | 'all'>('active');
   const [factory, setFactory] = useState('');
   const [find, setFind] = useState('');
@@ -38,6 +39,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
       <div className="subtabs" role="tablist" aria-label="근로자 관리">
         <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
         <button role="tab" aria-selected={view === 'eval'} className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
+        <button role="tab" aria-selected={view === 'rest'} className={view === 'rest' ? 'on' : ''} onClick={() => setView('rest')}>휴무 순번</button>
         {view === 'list' && (
           <span className="side">
             <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
@@ -68,26 +70,48 @@ export default function People({ act, refresh, say, go }: TabProps) {
         </div>
       )}
 
-      {view === 'eval' ? (
+      {view === 'rest' ? (
+        <RestOrder refresh={refresh} say={say} factory={factory} find={find} />
+      ) : view === 'eval' ? (
         <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
       ) : (
         <div className="table-scroll">
           <table className="grid">
             <thead>
-              <tr style={{ whiteSpace: 'nowrap' }}><th>직무코드</th><th>이름</th><th>조</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
+              <tr style={{ whiteSpace: 'nowrap' }}><th>이름</th><th>근무부서</th><th>근무조</th><th>직무코드</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
             </thead>
             <tbody>
               {list.map((p: Any) => (
                   <tr key={p.id} style={{ opacity: p.active ? 1 : 0.6 }}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{p.empNo}</td>
                     <td style={{ whiteSpace: 'nowrap' }}><strong>{p.name}</strong>{d.locked.includes(p.id) && <span className="badge badge-danger" style={{ marginLeft: 6 }}>잠김</span>}</td>
                     <td>
                       {p.active ? (
-                        <select className="crew-sel" value={p.crew} aria-label={`${p.name} 조`} title="조를 바꾸면 배치표에 바로 반영됩니다"
-                          onChange={(e) => act({ type: 'personCrew', id: p.id, crew: e.target.value }, `${p.name} 님을 ${CREW_NAME[e.target.value]}(으)로 바꿨습니다. 배치표에 바로 반영됩니다.`)}>
+                        <select className="crew-sel" value={p.factoryId} aria-label={`${p.name} 근무부서`} title="부서를 바꾸면 배치표에 바로 반영됩니다"
+                          onChange={(e) => act({ type: 'personPlace', id: p.id, factoryId: e.target.value }, `${p.name} 님을 ${d.factories.find((f: Any) => f.id === e.target.value)?.name ?? ''}(으)로 옮겼습니다. 그 부서 목록에서 볼 수 있습니다.`)}>
+                          {d.factories.map((f: Any) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                        </select>
+                      ) : d.factories.find((f: Any) => f.id === p.factoryId)?.name ?? ''}
+                    </td>
+                    <td>
+                      {p.active ? (
+                        <select className="crew-sel" value={p.crew} aria-label={`${p.name} 근무조`} title="조를 바꾸면 배치표에 바로 반영됩니다"
+                          onChange={(e) => act({ type: 'personPlace', id: p.id, crew: e.target.value }, `${p.name} 님을 ${CREW_NAME[e.target.value]}(으)로 바꿨습니다. 배치표에 바로 반영됩니다.`)}>
                           {CREWS.map((c) => <option key={c} value={c}>{CREW_NAME[c]}</option>)}
                         </select>
                       ) : CREW_SHORT[p.crew as 'A'] ?? p.crew}
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {p.active ? (
+                        <input key={`${p.id}|${p.empNo}`} className="crew-sel code-in" defaultValue={p.empNo} maxLength={20} aria-label={`${p.name} 직무코드`}
+                          title="직무코드를 고치고 Enter 를 누르거나 다른 곳을 누르면 저장됩니다. 근무자는 이 직무코드로 로그인합니다."
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = p.empNo; e.currentTarget.blur(); } }}
+                          onBlur={async (e) => {
+                            const el = e.currentTarget;
+                            const v = el.value.trim();
+                            if (v === p.empNo) { el.value = p.empNo; return; }
+                            if (!(await act({ type: 'personPlace', id: p.id, empNo: v }, `${p.name} 님의 직무코드를 ${v}(으)로 바꿨습니다.`))) el.value = p.empNo;
+                          }} />
+                      ) : p.empNo}
                     </td>
                     <td>{p.affiliation} · {p.role}{p.fixedPostId ? ' (지정)' : ''}</td>
                     <td>{p.phone || (p.active ? <span className="badge badge-danger">없음</span> : '-')}</td>

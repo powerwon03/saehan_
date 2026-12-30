@@ -4,7 +4,7 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, restRotation,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
@@ -376,6 +376,8 @@ export function placeForAbsence(s: State, absenceId: string, personId: string, n
 // ───────────── 부서 자동 배치(관리자) ─────────────
 
 const AUTO_SUPPORT = '자동 배치(지원)';
+/** 자동 배치가 필요 인원에 맞추려고 준 휴무(다시 자동 배치하면 되돌리고 새로 정한다) */
+export const AUTO_REST = '인원 여유(자동 배치)';
 
 /**
  * 관리자의 「자동 배치」: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다.
@@ -383,13 +385,18 @@ const AUTO_SUPPORT = '자동 배치(지원)';
  *  ② 사람이 남는 곳에서 모자라는 곳으로 보낸다(지원). 이번 달 근무일수가 적은 사람부터.
  *     필요 인원이 정해진 곳끼리만 맞춘다(반장이 아직 안 보낸 곳은 건드리지 않는다).
  *     남자는 품질검사에 넣지 않고, 여자는 BOX&운반도 할 수 있다. 반장 · OP 는 옮기지 않는다.
- *  ③ 그래도 모자라면 그대로 「부족」으로 남긴다(관리자가 「사람 찾기」로 채운다).
- * 다시 누르면 앞서 자동으로 보낸 지원(아직 라인에 서지 않은 사람)을 되돌리고 새로 맞춘다.
+ *  ③ 그래도 사람이 남으면 필요 인원만 남기고 나머지는 쉬게 한다(회사 사정 휴무).
+ *     쉬는 사람은 휴무 순번(같은 부서 · 조 · 구분 안에서 이름 순서)대로 고른다. 반장이 3명이라고 보냈으면 3명만 배치된다.
+ *  ④ 그래도 모자라면 그대로 「부족」으로 남긴다(관리자가 「사람 찾기」로 채운다).
+ * 다시 누르면 앞서 자동으로 보낸 지원과 자동으로 준 휴무를 되돌리고 새로 맞춘다.
  */
 export function autoDept(s: State, date: string, shift: Shift, now: number) {
   for (const a of [...s.assignments]) {
     if (a.date === date && a.shift === shift && isGrp(a.postId) && a.reason === AUTO_SUPPORT) delAsg(s, a.id);
   }
+  // 앞서 자동으로 준 휴무를 되돌린다(관리자가 직접 준 휴무는 그대로 둔다)
+  const wasRest = new Set(s.absences.filter((a) => a.date === date && a.shift === shift && a.kind === 'rest' && a.reason === AUTO_REST).map((a) => a.personId));
+  if (wasRest.size) s.absences = s.absences.filter((a) => !(a.date === date && a.shift === shift && a.kind === 'rest' && a.reason === AUTO_REST));
   s.settings.deptDone = { ...(s.settings.deptDone ?? {}), [`${date}|${shift}`]: iso(now) };
   touch(s);
   for (const f of s.factories) getBoard(s, date, shift, f.id);
@@ -419,11 +426,35 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
       moved++;
     }
   }
+  // ③ 필요 인원보다 많이 남은 곳은 휴무 순번대로 쉬게 한다(자기 부서 사람만, 직접 넣은 사람은 건드리지 않는다)
+  const nowRest = new Set<string>();
+  for (const c of cells) {
+    let at = now;
+    while (lack(c) < 0) {
+      const turns = new Map<string, number>();
+      const mine = groupMembers(s, c.factoryId, date, shift, c.group).standby.filter((p) => p.factoryId === c.factoryId);
+      for (const crew of new Set(mine.map((p) => p.crew))) {
+        for (const x of restRotation(s, c.factoryId, crew, c.group)) turns.set(x.person.id, x.turn);
+      }
+      const pick = mine.sort((x, y) => (turns.get(x.id) ?? 999) - (turns.get(y.id) ?? 999) || x.name.localeCompare(y.name, 'ko') || (x.id < y.id ? -1 : 1))[0];
+      if (!pick) break;
+      // 한 번에 여러 명이 쉬어도 「지난번에 마지막으로 쉰 사람」이 순번대로 잡히도록 시각을 조금씩 늦춘다
+      s.absences.push({
+        id: uid('ab'), date, shift, factoryId: c.factoryId, personId: pick.id, postId: null, kind: 'rest', reportedBy: 'support', reason: AUTO_REST,
+        status: 'not-needed', resolvedPersonId: null, round: 0, restore: null, createdAt: iso(at++), resolvedAt: null,
+      });
+      touch(s);
+      nowRest.add(pick.id);
+    }
+  }
+  // 쉬게 된 사람 · 다시 나오게 된 사람에게만 알린다
+  for (const id of nowRest) if (!wasRest.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 쉬는 날로 바뀌었습니다`, 'push', now);
+  for (const id of wasRest) if (!nowRest.has(id) && ix(s).person.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 다시 나오는 날로 바뀌었습니다`, 'push', now);
   // 반장 · OP 는 배치에서 빼므로 세지 않는다
   const all = cells;
   return {
     present: all.reduce((n, c) => n + groupMembers(s, c.factoryId, date, shift, c.group).count, 0),
-    moved,
+    moved, rested: nowRest.size,
     short: all.reduce((n, c) => n + Math.max(0, lack(c)), 0),
   };
 }
@@ -468,7 +499,7 @@ export function sendNeed(
   return { changed: changed.length, replaced };
 }
 
-/** 관리자가 「NEW」 표시를 눌러 그 교대의 새 인원수를 봤다고 적는다 */
+/** 관리자가 바뀐 수(색이 다른 칸)를 봤다고 적는다: 숫자를 누르거나 자동 배치를 직접 누르면 색이 없어진다 */
 export function seenNeed(s: State, date: string, shift: Shift) {
   const next = { ...(s.settings.sentNeed ?? {}) };
   let n = 0;
@@ -609,6 +640,31 @@ export function setCrew(s: State, personId: string, crew: Crew, today: string) {
     if (a.date < today || a.source === 'sub' || a.source === 'manual') continue;
     if (scheduledShift(s, p, a.date) !== a.shift) delAsg(s, a.id);
   }
+}
+
+/**
+ * 근로자 관리 목록에서 근무부서 · 근무조 · 직무코드를 바로 고친다(준 것만 바꾼다).
+ * 부서나 조가 바뀌면 오늘 이후에 새 근무와 맞지 않는 자동 배치를 지워 배치표에 바로 반영되게 한다.
+ */
+export function setPlace(s: State, personId: string, o: { factoryId?: string; crew?: Crew; empNo?: string }, today: string) {
+  const p = person(s, personId);
+  if (o.empNo !== undefined && o.empNo !== p.empNo) {
+    if (!o.empNo) throw new FlowError('직무코드를 입력하세요.');
+    if (s.people.some((x) => x.id !== p.id && x.empNo.toLowerCase() === o.empNo!.toLowerCase())) throw new FlowError(`이미 있는 직무코드입니다: ${o.empNo}`);
+    p.empNo = o.empNo;
+    touch(s);
+  }
+  if (o.factoryId !== undefined && o.factoryId !== p.factoryId) {
+    if (!ix(s).factory.has(o.factoryId)) throw new FlowError('부서를 확인하세요.');
+    p.factoryId = o.factoryId;
+    if (p.fixedPostId && ix(s).post.get(p.fixedPostId)?.factoryId !== o.factoryId) p.fixedPostId = null;
+    touch(s);
+    for (const a of [...(ix(s).asgPerson.get(p.id) ?? [])]) {
+      if (a.date < today || a.source === 'sub' || a.source === 'manual') continue;
+      if (a.factoryId !== o.factoryId || scheduledShift(s, p, a.date) !== a.shift) delAsg(s, a.id);
+    }
+  }
+  if (o.crew !== undefined) setCrew(s, personId, o.crew, today);
 }
 
 /** 쉬는 날 「나올 수 있어요」 표시를 켜거나 끈다. */

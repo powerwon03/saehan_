@@ -3,13 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, restRotation, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
-import { alertsView, boardView, deptView, evalView, leavesView, needView, workerView } from '@/server/views';
+import { alertsView, boardView, deptView, evalView, leavesView, needView, restView, workerView } from '@/server/views';
 import { leaderCan } from '@/server/roles';
 import { deptShort, md } from '@/lib/labels';
 
@@ -195,8 +195,8 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
 describe('인원이 남는 날: 휴무 부여', () => {
   it('쉬게 한 사람은 그 교대에서 빠지고, 근무자 화면에 쉬는 날로 보이며, 출근율에서 빠진다', () => {
     const s = seedDemo();
-    // 반장이 보낸 수가 그 조 인원보다 2명 적다
-    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: groupMembers(s, 'f1', D, 'day', 'W').count - 2 } } });
+    // 관리자가 필요 인원을 그 조 인원보다 2명 적게 고쳤다(자동 배치를 다시 누르기 전)
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: groupMembers(s, 'f1', D, 'day', 'W').count - 2 });
     const g0 = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
     expect(g0.diff).toBe(2);
     // 이번 달에 많이 일한 사람부터 보여 줄 수 있게 근무일수가 함께 온다
@@ -213,6 +213,86 @@ describe('인원이 남는 날: 휴무 부여', () => {
     const row = evalView(s, seoulMs(D, '21:00'), { month: '2025-04' }).rows.find((r) => r.id === p.personId)!;
     expect(row).toMatchObject({ rest: 1, absent: 0, rate: 100 });
     expect(() => giveRest(s, { personId: p.personId, ...slot }, NOW)).toThrow('이미');
+  });
+});
+
+describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서대로 쉰다', () => {
+  it('지난번에 누구까지 쉬었는지와 다음 차례가 표시되고, 끝까지 가면 처음으로 돌아온다', () => {
+    const s = seedRaw();
+    const names = restRotation(s, 'f1', 'A', 'W').map((x) => x.person.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'ko'))); // 이름 순서
+    const unit = () => restView(s, NOW).units.find((u) => u.factoryId === 'f1' && u.crew === 'A' && u.group === 'W')!;
+    // 아직 아무도 안 쉬었으면 첫 사람이 다음 차례다
+    expect(unit().people.map((p) => [p.last, p.next])).toEqual(names.map((_, i) => [false, i === 0]));
+    // 반장이 2명 적게 보내면 자동 배치가 순번대로 첫 두 사람을 쉬게 한다 → 둘째가 「지난번」, 셋째가 「다음」
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: names.length - 2 } } });
+    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ rested: 2, short: 0 });
+    const g = () => deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
+    const order = () => g().people.filter((p) => !p.tag).sort((a, b) => a.turn - b.turn).map((p) => p.name);
+    // 반장이 보낸 수만큼만 배치된다
+    expect(g()).toMatchObject({ count: names.length - 2, need: names.length - 2, diff: 0 });
+    expect(g().absent.map((x) => x.name).sort()).toEqual([names[0], names[1]].sort());
+    const id = (name: string) => restRotation(s, 'f1', 'A', 'W').find((x) => x.person.name === name)!.person.id;
+    expect(s.messages.filter((m) => m.body.includes('쉬는 날로 바뀌었습니다')).map((m) => m.personId).sort()).toEqual([id(names[0]), id(names[1])].sort());
+    const u = unit().people;
+    expect(u[1]).toMatchObject({ name: names[1], last: true, next: false, lastRest: D, rests: 1 });
+    expect(u[0]).toMatchObject({ last: false, lastRest: D });
+    expect(u[2]).toMatchObject({ name: names[2], next: true, lastRest: null });
+    expect(u.filter((p) => p.last).length).toBe(1);
+    expect(order()[0]).toBe(names[2]);
+    // 다른 조 · 다른 구분의 순번은 그대로다
+    expect(restView(s, NOW).units.find((x) => x.factoryId === 'f1' && x.crew === 'B' && x.group === 'W')!.people.every((p) => !p.last)).toBe(true);
+    // 마지막 사람까지 쉬었으면 처음으로 돌아온다
+    const lastName = names[names.length - 1];
+    adminAction(s, NOW + 120000, { type: 'giveRest', personId: id(lastName), ...slot });
+    expect(unit().people.at(-1)).toMatchObject({ last: true });
+    expect(unit().people[0]).toMatchObject({ next: true });
+    // 휴무를 취소하면 순번도 되돌아간다
+    const ab = s.absences.find((a) => a.personId === id(lastName) && a.kind === 'rest')!;
+    adminAction(s, NOW + 180000, { type: 'cancelAbsence', absenceId: ab.id });
+    expect(unit().people[1]).toMatchObject({ last: true });
+    // 회사 사정으로 쉰 사람은 「대체 먼저」로 표시된다(오늘 쉰 것까지 센다)
+    expect(unit().people.slice(0, 3).map((p) => p.owed)).toEqual([1, 1, 0]);
+    // 다시 자동 배치해도 같은 사람이 쉬고(겹쳐 쌓이지 않는다), 알림도 다시 가지 않는다
+    const msgs = s.messages.length;
+    expect(adminAction(s, NOW + 240000, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ rested: 2 });
+    expect(s.absences.filter((x) => x.kind === 'rest').map((x) => x.personId).sort()).toEqual([id(names[0]), id(names[1])].sort());
+    expect(s.messages.length).toBe(msgs);
+    // 반장이 수를 1명 늘려 다시 보내면 한 사람은 다시 나온다(순번이 앞선 첫 사람만 쉰다)
+    adminAction(s, NOW + 300000, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: names.length - 1 } } });
+    expect(s.absences.filter((x) => x.kind === 'rest').map((x) => x.personId)).toEqual([id(names[0])]);
+    expect(g()).toMatchObject({ count: names.length - 1, diff: 0 });
+    expect(s.messages.some((m) => m.personId === id(names[1]) && m.body.includes('다시 나오는 날로 바뀌었습니다'))).toBe(true);
+    expect(unit().people[0]).toMatchObject({ last: true });
+    expect(unit().people[1]).toMatchObject({ next: true });
+    // 수를 조 인원만큼 보내면 아무도 쉬지 않는다
+    adminAction(s, NOW + 360000, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: names.length } } });
+    expect(s.absences.filter((x) => x.kind === 'rest')).toHaveLength(0);
+    expect(g()).toMatchObject({ count: names.length, diff: 0 });
+  });
+});
+
+describe('근로자 관리: 목록에서 근무부서 · 근무조 · 직무코드를 바로 고친다', () => {
+  it('준 것만 바뀌고, 같은 직무코드는 받지 않으며, 부서를 옮기면 그 부서의 그 조로 나온다', () => {
+    const s = seedRaw();
+    const p = groupMembers(s, 'f1', D, 'day', 'W').standby[0];
+    const other = s.people.find((x) => x.id !== p.id)!;
+    const was = { ...p };
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: 'PET1-AW9' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ empNo: 'PET1-AW9', crew: was.crew, factoryId: 'f1', name: was.name });
+    expect(() => adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: other.empNo })).toThrow('이미 있는 직무코드');
+    expect(() => adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: ' ' })).toThrow('직무코드를 입력');
+    expect(() => adminAction(s, NOW, { type: 'personPlace', id: p.id, factoryId: 'nope' })).toThrow('부서를 확인');
+    expect(() => adminAction(s, NOW, { type: 'personPlace', id: p.id, crew: 'Z' })).toThrow('조를 확인');
+    // 부서를 옮기면 1공장 명단에서 빠진다
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, factoryId: 'f2' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ factoryId: 'f2', empNo: 'PET1-AW9' });
+    expect(groupMembers(s, 'f1', D, 'day', 'W').standby.some((x) => x.id === p.id)).toBe(false);
+    // 조를 그 교대에 나오는 2공장 조로 바꾸면 2공장에 나온다
+    const crew2 = groupMembers(s, 'f2', D, 'day', 'W').standby[0].crew;
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, crew: crew2 });
+    expect(groupMembers(s, 'f2', D, 'day', 'W').standby.some((x) => x.id === p.id)).toBe(true);
+    expect(leaderCan({ type: 'personPlace', id: p.id, crew: 'A' })).toBe(false);
   });
 });
 
@@ -477,8 +557,9 @@ describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는�
     need(s, 'f2', 'W', w2 - 3); // 2공장 품질검사 3명 여유
     need(s, 'f1', 'M', m1); need(s, 'f2', 'M', m2);
     const r = adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' }) as { moved: number; short: number };
-    expect(r).toMatchObject({ moved: 2, short: 0 });
-    expect([cnt(s, 'f1', 'W'), cnt(s, 'f2', 'W')]).toEqual([w1 + 2, w2 - 2]);
+    // 3명이 남아 2명은 모자라는 1공장으로 가고, 남은 1명은 쉰다(필요 인원만 배치)
+    expect(r).toMatchObject({ moved: 2, short: 0, rested: 1 });
+    expect([cnt(s, 'f1', 'W'), cnt(s, 'f2', 'W')]).toEqual([w1 + 2, w2 - 3]);
     const sent = s.assignments.filter((a) => a.postId === W);
     expect(sent).toHaveLength(2);
     for (const a of sent) {
@@ -490,12 +571,14 @@ describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는�
     expect(g.people.filter((p) => p.tag === 'support')).toHaveLength(2);
     expect(g.diff).toBe(0);
     // 다시 눌러도 같은 결과
-    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 2, short: 0 });
+    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 2, short: 0, rested: 1 });
     expect(s.assignments.filter((a) => a.postId === W)).toHaveLength(2);
+    expect(s.absences.filter((a) => a.kind === 'rest')).toHaveLength(1);
     // 필요 인원을 되돌리고 다시 누르면 보냈던 사람이 제자리로 돌아간다
-    need(s, 'f1', 'W', w1);
-    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 0 });
+    need(s, 'f1', 'W', w1); need(s, 'f2', 'W', w2);
+    expect(adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ moved: 0, rested: 0 });
     expect(s.assignments.filter((a) => a.postId === W)).toHaveLength(0);
+    expect(s.absences.filter((a) => a.kind === 'rest')).toHaveLength(0);
     expect([cnt(s, 'f1', 'W'), cnt(s, 'f2', 'W')]).toEqual([w1, w2]);
 
     // 품질검사가 모자라도 남는 남자는 보내지 않는다. BOX&운반이 모자라면 남는 여자를 보낸다

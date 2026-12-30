@@ -4,7 +4,8 @@
 // 반장 · OP 는 변동이 없어 이 화면에 없다. 누가 어느 라인에 설지는 시스템에서 정하지 않는다.
 //  · 교대마다 「자동 배치」를 눌러야 사람이 부서별로 들어간다(누르기 전에는 비어 있다)
 //  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치)
-//  · 인원이 남으면: 모자라는 다른 부서로 옮기거나, 이번 달에 많이 일한 사람부터 휴무 부여
+//  · 자동 배치는 반장이 보낸 수만큼만 배치한다. 남는 사람은 모자라는 다른 부서로 보내고, 그래도 남으면 휴무 순번(이름 순서)대로 쉬게 한다
+//  · 관리자가 필요 인원을 줄여 사람이 남으면: 모자라는 다른 부서로 옮기거나 휴무 순번대로 휴무 부여
 //  · 자동 배치 뒤 고치기: 이름을 누르면 바꿀 수 있는 다른 사람이 뜬다(고르면 그 사람으로 바뀐다). 옮기기 · 빼기 · 결근 등록도 같은 창에서
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
@@ -169,14 +170,13 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
             ? <button className="btn" onClick={auto} title="자동으로 보낸 지원을 되돌리고 부서별 인원을 다시 맞춥니다">다시 자동 배치</button>
             : <button className="btn btn-primary" style={{ minHeight: 48, fontSize: 17 }} onClick={auto}>자동 배치</button>}
         </div>
-        {/* 반장이 보낸 필요 인원: 언제 보냈는지. 새로 온 수는 NEW 로만 표시하고, 누르면 표시가 없어진다 */}
+        {/* 반장이 보낸 필요 인원: 언제 보냈는지. 바뀐 수는 아래 표의 필요 인원 칸 색으로만 알린다 */}
         <div className="sent-need">
           <strong>반장이 보낸 필요 인원</strong>
           {d.sent.map((x: Any) => (
             <span key={x.factoryId} className="sent-row">
               <span className="sent-f">{x.factory}</span>
               {x.at ? <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span> : <span className="muted">아직 안 보냄</span>}
-              {x.at && x.fresh && <button className="new-tag" title="눌러서 확인" onClick={seen}>NEW</button>}
             </span>
           ))}
         </div>
@@ -223,15 +223,14 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                 <td className="c-need">{d.placed ? g.count : <span className="muted">-</span>}</td>
                 <td className="c-need">
                   {/* 반장이 보냈거나 관리자가 정한 수만 필요 인원이다. 그전에는 미정(정원은 티오일 뿐이라 쓰지 않는다) */}
-                  <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.set ? '반장이 보낸 수입니다. 현장 상황에 맞게 − / + 로 고칠 수 있습니다.'
+                  <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.fresh ? '반장이 새로 보내 바뀐 수입니다. 숫자를 누르거나 자동 배치를 하면 색이 없어집니다.' : g.set ? '반장이 보낸 수입니다. 현장 상황에 맞게 − / + 로 고칠 수 있습니다.'
                     : '반장이 아직 인원수를 보내지 않았습니다. − / + 를 누르면 지금 인원에서 한 명 줄이거나 늘려 직접 정합니다.'}>
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 줄이기`} disabled={(g.set ? g.need : now(g)) <= 0}
                       onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: (g.set ? g.need : now(g)) - 1 })}>−</button>
-                    {g.set ? <span style={{ color: 'var(--navy-2)' }}>{g.need}</span> : <span className="muted" style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>미정</span>}
+                    {g.set ? <span style={{ color: 'var(--navy-2)', cursor: g.fresh ? 'pointer' : undefined }} onClick={g.fresh ? seen : undefined}>{g.need}</span> : <span className="muted" style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>미정</span>}
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 늘리기`}
                       onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: (g.set ? g.need : now(g)) + 1 })}>+</button>
                   </span>
-                  {g.fresh && <button className="new-tag" title="반장이 새로 보낸 수입니다. 눌러서 확인" onClick={seen}>NEW</button>}
                 </td>
                 <td>
                   {!d.placed ? <span className="badge">배치 전</span> : !g.set ? <span className="badge">인원수 대기</span> : g.diff < 0 ? (
@@ -362,7 +361,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
   );
 }
 
-/** 인원이 모자랄 때: 쉬는 사람(출근 가능 표시 → 이번 달 근무일수 적은 순)에게 요청한다 */
+/** 인원이 모자랄 때: 쉬는 사람에게 요청한다. 순서는 출근 가능 표시 → 회사 사정으로 먼저 쉰 사람 → 그 주에 쉰 사람 · 이번 달 첫 휴무가 빠른 사람 → 이름 순 */
 function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any; act: TabProps['act']; say: TabProps['say']; minsLeft: (e: string) => number; onClose: () => void }) {
   const { dep, g } = dlg;
   const [recs, setRecs] = useState<Any[] | null>(null);
@@ -388,13 +387,17 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>{md(d.date)} {d.shift === 'day' ? '주간' : '야간'} · 필요 {g.need}명 / 지금 {g.count}명</p>
 
         <div className="dlg-label">쉬는 사람에게 연락</div>
-        <div className="muted rec-rule">「출근 가능」을 눌러 둔 사람 → 같은 부서 → 이번 달 근무일수가 적은 순서입니다.</div>
+        <div className="muted rec-rule">「출근 가능」을 눌러 둔 사람(근무일이 적은 사람부터) → 회사 사정으로 먼저 쉰 사람 → 이번 주에 쉰 사람 · 이번 달 첫 휴무가 빠른 사람 → 이름 순서입니다.</div>
         {recs === null ? <div className="muted rec-empty">불러오는 중…</div> : !recs.length ? <div className="muted rec-empty">추천할 사람이 없습니다.</div> : (
           <div className="recs">
             {shown.map((c: Any, i: number) => {
               const req = asked.get(c.personId);
               const other = c.reasons.find((x: string) => !WHY[x]);
-              const why = [`이번 달 ${c.monthDays}일 근무`, ...c.reasons.map((x: string) => WHY[x] ?? x)];
+              // 왜 이 순서인지: 회사 사정 휴무 · 이번 주 휴무 · 이번 달 첫 휴무일
+              const why = [
+                c.owed && `회사 사정 휴무 ${md(c.owed)}`, c.weekRest && '이번 주 휴무', c.firstRest && `첫 휴무 ${md(c.firstRest)}`,
+                `이번 달 ${c.monthDays}일 근무`, ...c.reasons.filter((x: string) => x !== 'avail').map((x: string) => WHY[x] ?? x),
+              ].filter(Boolean);
               const warn = c.cautions[0] ? FLAG_LABEL[c.cautions[0]] ?? c.cautions[0] : '';
               return (
                 <div key={c.personId} className={`rec ${c.avail ? 'top' : ''}`}>
@@ -438,7 +441,8 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
   // 창을 연 뒤에 바뀐 인원(옮김 · 휴무)을 바로 반영한다
   const now = d.depts.find((x: Any) => x.factoryId === dep.factoryId)?.groups.find((y: Any) => y.group === g.group) ?? g;
   const left: number = now.diff;
-  const list = g.people.filter((p: Any) => !p.out && !p.tag).sort((a: Any, b: Any) => b.monthDays - a.monthDays || a.name.localeCompare(b.name, 'ko'));
+  // 휴무 순번대로: 다음 차례인 사람이 맨 위(같은 조 · 구분 안에서 이름 순서로 돈다)
+  const list = g.people.filter((p: Any) => !p.out && !p.tag).sort((a: Any, b: Any) => a.turn - b.turn || a.name.localeCompare(b.name, 'ko'));
   const [done, setDone] = useState<Record<string, string>>({});
   // 모자라는 곳(많이 모자라는 곳부터). BOX&운반은 남녀 모두, 품질검사는 여자만
   const targets = d.depts.flatMap((x: Any) => x.groups
@@ -463,16 +467,20 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
           </div>
         ) : <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>지금 모자라는 부서가 없어 옮길 곳이 없습니다.</p>}
         <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
-          이번 달에 많이 일한 사람부터 보여 줍니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
+          휴무 순번(이름 순서)대로 보여 줍니다. 맨 위가 이번에 쉴 차례이고, 지난번에 마지막으로 쉰 사람은 맨 아래에 표시됩니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
         </p>
         <div className="recs fit-scroll">
-          {list.map((p: Any) => {
+          {list.map((p: Any, i: number) => {
             const blocked = !!target && target.group === 'W' && p.gender === 'M';
             return (
               <div key={p.personId} className="rec">
-                <span className="rec-rank">{p.monthDays}</span>
+                <span className="rec-rank">{i + 1}</span>
                 <div className="rec-main">
-                  <div className="rec-name"><strong>{p.name}</strong></div>
+                  <div className="rec-name">
+                    <strong>{p.name}</strong>
+                    {i === 0 && !p.restLast && <span className="badge badge-ok">다음 차례</span>}
+                    {p.restLast && <span className="badge rest-last">지난번 {p.lastRest && md(p.lastRest)}</span>}
+                  </div>
                   <div className="rec-why">{[p.company, p.crew && `${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`, `이번 달 ${p.monthDays}일 근무`, p.line && `라인 ${p.line}`].filter(Boolean).join(' · ')}</div>
                 </div>
                 <div className="rec-act">

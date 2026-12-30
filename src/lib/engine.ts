@@ -537,6 +537,12 @@ export interface Candidate {
   avail: boolean;
   /** 소속 회사 */
   company: string;
+  /** 회사 사정으로 쉬고 아직 대체근무로 갚지 않은 날 가운데 가장 오래된 날(없으면 null) */
+  owed: string | null;
+  /** 대체근무가 필요한 날이 든 주(월~일)에 그날보다 앞서 원래 휴무를 쉰 날이 있는지 */
+  weekRest: boolean;
+  /** 이번 달에 원래 휴무를 처음 쉰 날 */
+  firstRest: string | null;
 }
 
 export interface Slot {
@@ -571,16 +577,12 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     const hours = weekHours(s, p, slot.date);
     const monthDays = monthWorkDays(s, p, slot.date);
     const avail = type === 'off' && isAvail(s, p.id, slot.date);
-    // 앞 기준이 항상 이기도록 점수를 자릿수로 나눈다.
-    // ① 쉬는 사람 → ② 「나올 수 있어요」를 눌러 둔 사람 → ③ 같은 부서 → ④ 이번 달 실 근무일수가 적은 사람 → ⑤ 같은 제품 경험 → ⑥ 그 자리 경험
-    const v =
-      (type === 'off' ? 10_000_000_000 : 0) +
-      (avail ? 1_000_000_000 : 0) +
-      (sameFactory ? 100_000_000 : 0) +
-      (40 - monthDays) * 1_000_000 +
-      (hasProduct ? 100_000 : 0) +
-      skill * 10_000 +
-      Math.max(0, 99 - recentSubs(s, p, slot.date)) * 10 - hours / 10;
+    // 쉬는 사람의 대체근무 순서(아래 sort 참고)에 쓰는 값
+    const owed = type === 'off' ? owedRests(s, p.id, slot.date)[0] ?? null : null;
+    const weekRest = type === 'off' && restedInWeek(s, p, slot.date);
+    const firstRest = type === 'off' ? firstRestOfMonth(s, p, slot.date) : null;
+    // 대기 인원(근무 중, 자리 없음)끼리의 순서: 같은 제품 경험 → 그 자리 경험
+    const v = (hasProduct ? 100_000 : 0) + skill * 10_000 + Math.max(0, 99 - recentSubs(s, p, slot.date)) * 10 - hours / 10;
 
     const reasons: string[] = [];
     if (avail) reasons.push('avail');
@@ -596,9 +598,86 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     out.push({
       personId: p.id, name: p.name, empNo: p.empNo, type, rank: 0, score: v,
       reasons, cautions, skill, rate: rateOf(s, skill), lang: p.lang, crew: p.crew, phone: p.phone, monthDays, avail, company: p.affiliation,
+      owed, weekRest, firstRest,
     });
   }
-  out.sort((a, b) => b.score - a.score || (a.personId < b.personId ? -1 : 1));
-  out.forEach((c, i) => (c.rank = i + 1));
+  // 대체근무 순서
+  //  쉬는 사람 →
+  //  ⓪ 「나올 수 있어요」를 눌러 둔 사람(그 가운데 이번 달 근무일이 적은 사람부터) → 같은 부서 →
+  //  ① 회사 사정으로 먼저 쉰 사람(쉰 횟수만큼 대체근무를 나오면 빠진다)
+  //  ② 원래 휴무를 쉰 사람: 그 주에 이미 쉰 날이 있는 사람(덜 피로한 사람) → 이번 달 첫 휴무일이 빠른 사람
+  //  ③ 모두 같으면 이름 순서
+  const here = (c: Candidate) => I.person.get(c.personId)?.factoryId === slot.factoryId;
+  const far = '9999-99-99';
+  out.sort((a, b) =>
+    Number(b.type === 'off') - Number(a.type === 'off')
+    || (a.type !== 'off' ? Number(here(b)) - Number(here(a)) || b.score - a.score : 0)
+    || Number(b.avail) - Number(a.avail)
+    || (a.avail && b.avail ? a.monthDays - b.monthDays : 0)
+    || Number(here(b)) - Number(here(a))
+    || (a.owed ?? far).localeCompare(b.owed ?? far)
+    || Number(b.weekRest) - Number(a.weekRest)
+    || (a.firstRest ?? far).localeCompare(b.firstRest ?? far)
+    || a.name.localeCompare(b.name, 'ko')
+    || (a.personId < b.personId ? -1 : 1));
+  out.forEach((c, i) => { c.rank = i + 1; c.score = out.length - i; });
   return out;
+}
+
+// ───────────────────────── 5.8 휴무 순번 · 대체근무 순서에 쓰는 값 ─────────────────────────
+
+/**
+ * 회사 사정으로 쉰 날(휴무 부여) 가운데 아직 대체근무로 갚지 않은 날. 오래된 날부터.
+ * 쉰 횟수만큼 대체근무를 나오면 없어진다(하루 쉬었으면 한 번, 이틀 쉬었으면 두 번).
+ */
+export function owedRests(s: State, personId: string, before: string): string[] {
+  const ev = [
+    ...s.absences.filter((a) => a.personId === personId && a.kind === 'rest' && a.date < before).map((a) => ({ d: a.date, rest: true })),
+    ...(ix(s).asgPerson.get(personId) ?? []).filter((a) => a.source === 'sub' && a.date < before).map((a) => ({ d: a.date, rest: false })),
+  ].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : Number(b.rest) - Number(a.rest)));
+  const owed: string[] = [];
+  for (const e of ev) { if (e.rest) owed.push(e.d); else owed.shift(); }
+  return owed;
+}
+
+/** 원래 휴무를 쉰 날인지: 근무표에서 쉬는 날이고 대체근무도 나오지 않았다 */
+function restedOn(s: State, p: Person, date: string) {
+  if ((p.hiredAt && date < p.hiredAt) || (p.leftAt && date > p.leftAt)) return false;
+  return !scheduledShift(s, p, date) && !ix(s).asgPD.get(pd(p.id, date))?.length;
+}
+
+/** 그날이 든 주(월요일 시작)에 그날보다 앞서 원래 휴무를 쉰 날이 있는지 */
+function restedInWeek(s: State, p: Person, date: string) {
+  for (let d = weekStart(date); d < date; d = addDays(d, 1)) if (restedOn(s, p, d)) return true;
+  return false;
+}
+
+/** 그 달 1일부터 그날까지 원래 휴무를 처음 쉰 날 */
+function firstRestOfMonth(s: State, p: Person, date: string) {
+  for (let d = `${date.slice(0, 7)}-01`; d <= date; d = addDays(d, 1)) if (restedOn(s, p, d)) return d;
+  return null;
+}
+
+/**
+ * 휴무 순번: 인원이 남는 날은 같은 부서 · 조 · 구분 안에서 이름 순서대로 돌아가며 쉰다.
+ * last = 지난번에 마지막으로 쉰 사람(가장 최근에 회사 사정으로 쉰 사람), turn = 다음 차례까지 몇 번째인지(0 이 다음 차례).
+ */
+export function restRotation(s: State, factoryId: string, crew: string, group: Group) {
+  const list = s.people.filter((p) => p.active && p.factoryId === factoryId && p.crew === crew && groupOfPerson(p) === group)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : 1));
+  const ids = new Set(list.map((p) => p.id));
+  const lastOf = new Map<string, string>();
+  const count = new Map<string, number>();
+  let last: Absence | null = null;
+  for (const a of s.absences) {
+    if (a.kind !== 'rest' || !ids.has(a.personId)) continue;
+    if ((lastOf.get(a.personId) ?? '') < a.date) lastOf.set(a.personId, a.date);
+    count.set(a.personId, (count.get(a.personId) ?? 0) + 1);
+    if (!last || a.date > last.date || (a.date === last.date && a.createdAt > last.createdAt)) last = a;
+  }
+  const at = last ? list.findIndex((p) => p.id === last!.personId) : -1;
+  return list.map((p, i) => ({
+    person: p, lastRest: lastOf.get(p.id) ?? null, rests: count.get(p.id) ?? 0,
+    last: i === at, turn: (i - at - 1 + list.length) % list.length,
+  }));
 }

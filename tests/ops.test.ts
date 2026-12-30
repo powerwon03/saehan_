@@ -1,8 +1,8 @@
 // 현장 운영 방식 반영: 결원 충원 순서(이번 달 근무일수), 제품 → 자리 경험 배정, 아웃소싱 인원 요청, 주 단위 생산계획
 import { describe, expect, it } from 'vitest';
 import { addDays, dow, planWeekOf, planWeekShifts, seoulMs } from '@/lib/dates';
-import { effectivePlan, isOut, ix, monthWorkDays, needs, personName, recommend, scheduledShift, score } from '@/lib/engine';
-import { autoAssign, confirmBoard, FlowError, reportAbsence, replaceAssignment, unassign } from '@/lib/flows';
+import { effectivePlan, isOut, ix, monthWorkDays, needs, owedRests, personName, recommend, scheduledShift, score, touch } from '@/lib/engine';
+import { autoAssign, confirmBoard, FlowError, giveRest, reportAbsence, replaceAssignment, unassign } from '@/lib/flows';
 import { seedDemo, virtualize } from '@/lib/seed';
 import { pickDemoCast, stageDemoPlan } from '@/lib/demo';
 import { adminAction } from '@/server/actions';
@@ -13,35 +13,62 @@ const D = '2025-04-28';
 const NOW = seoulMs(D, '07:00');
 
 describe('결원 충원 순서', () => {
-  it('쉬는 사람 → 같은 공장 → 이번 달 실 근무일수가 적은 사람 순이다', () => {
+  it('쉬는 사람 → 같은 공장 → 그 주에 이미 쉰 사람 → 이번 달 첫 휴무가 빠른 사람 → 이름 순이다', () => {
     const s = seedDemo();
     autoAssign(s, 'f1', D, 'day', NOW);
     const list = recommend(s, { factoryId: 'f1', date: D, shift: 'day', postId: 'f1-L4' });
-    const key = (c: (typeof list)[number]) =>
-      (c.type === 'off' ? 10000 : 0) + (ix(s).person.get(c.personId)!.factoryId === 'f1' ? 1000 : 0) + (40 - c.monthDays);
-    for (let i = 1; i < list.length; i++) expect(key(list[i - 1])).toBeGreaterThanOrEqual(key(list[i]));
     expect(list[0].type).toBe('off');
-    // 근무일수가 같으면 같은 제품 경험이 있는 사람이 앞선다
-    const same = list.filter((c) => key(c) === key(list[0]));
-    const firstWithout = same.findIndex((c) => !c.reasons.includes('product'));
-    if (firstWithout >= 0) expect(same.slice(firstWithout).some((c) => c.reasons.includes('product'))).toBe(false);
+    const off = list.filter((c) => c.type === 'off');
+    expect(list.slice(0, off.length)).toEqual(off); // 쉬는 사람이 모두 앞이다
+    const here = (c: (typeof list)[number]) => ix(s).person.get(c.personId)!.factoryId === 'f1';
+    for (let i = 1; i < off.length; i++) {
+      const x = off[i - 1], y = off[i];
+      expect(x.owed).toBeNull(); // 회사 사정으로 쉰 사람이 아직 없다
+      if (here(x) !== here(y)) { expect(here(x)).toBe(true); continue; } // 같은 공장이 먼저
+      if (x.weekRest !== y.weekRest) { expect(x.weekRest).toBe(true); continue; } // 그 주에 이미 쉰 사람이 먼저(덜 피로하다)
+      if (x.firstRest !== y.firstRest) { expect(x.firstRest! < y.firstRest!).toBe(true); continue; } // 이번 달 첫 휴무가 빠른 사람
+      expect(x.name.localeCompare(y.name, 'ko')).toBeLessThanOrEqual(0); // 모두 같으면 이름 순서
+    }
+    // 쉬는 사람은 모두 그날까지 이번 달에 한 번은 쉬었다(오늘이 쉬는 날이다)
+    expect(off.every((c) => c.firstRest !== null && c.firstRest <= D)).toBe(true);
   });
 
-  it('이번 달에 하루 쉰 사람은 근무일수가 줄어 먼저 추천된다', () => {
+  it('회사 사정으로 먼저 쉰 사람이 대체근무를 먼저 나오고, 쉰 횟수만큼 나오면 원래 순서로 돌아간다', () => {
     const s = seedDemo();
     autoAssign(s, 'f1', D, 'day', NOW);
-    const before = recommend(s, { factoryId: 'f1', date: D, shift: 'day', postId: 'f1-L4' }).filter((c) => c.type === 'off');
-    const last = before.filter((c) => c.monthDays === before[0].monthDays).pop()!;
-    const p = ix(s).person.get(last.personId)!;
-    // 이달 초 근무일 하루를 병가로 쉬게 한다
-    let day = '2025-04-01';
-    while (!scheduledShift(s, p, day)) day = addDays(day, 1);
-    const days = monthWorkDays(s, p, D);
-    reportAbsence(s, { personId: p.id, date: day, shift: scheduledShift(s, p, day)!, kind: 'sick', reportedBy: 'support' }, NOW);
-    expect(monthWorkDays(s, p, D)).toBe(days - 1);
-    const after = recommend(s, { factoryId: 'f1', date: D, shift: 'day', postId: 'f1-L4' });
-    expect(after[0].personId).toBe(p.id);
-    expect(after[0].monthDays).toBe(days - 1);
+    const slot4 = { factoryId: 'f1', date: D, shift: 'day' as const, postId: 'f1-L4' };
+    const before = recommend(s, slot4).filter((c) => c.type === 'off' && ix(s).person.get(c.personId)!.factoryId === 'f1');
+    // 맨 뒤 두 사람이 이달 초 근무일에 회사 사정으로 쉬었다(뒤 사람이 하루 먼저)
+    const [p2, p1] = before.slice(-2).map((c) => ix(s).person.get(c.personId)!);
+    const workDays = (p: typeof p1) => { const out: string[] = []; for (let d = '2025-04-01'; d < D && out.length < 3; d = addDays(d, 1)) if (scheduledShift(s, p, d)) out.push(d); return out; };
+    const d1 = workDays(p1)[0], d2 = workDays(p2).find((d) => d > d1)!;
+    giveRest(s, { personId: p1.id, date: d1, shift: scheduledShift(s, p1, d1)! }, NOW);
+    giveRest(s, { personId: p2.id, date: d2, shift: scheduledShift(s, p2, d2)! }, NOW);
+    expect(owedRests(s, p1.id, D)).toEqual([d1]);
+    const after = recommend(s, slot4);
+    expect(after.slice(0, 2).map((c) => c.personId)).toEqual([p1.id, p2.id]); // 먼저 쉰 사람부터
+    expect(after[0]).toMatchObject({ owed: d1 });
+    // p1 이 그 뒤에 대체근무를 한 번 나왔으면 갚은 것이다
+    const any = s.assignments[0];
+    s.assignments.push({ ...any, id: 'sub-test', personId: p1.id, date: addDays(d1, 1), source: 'sub' });
+    touch(s);
+    expect(owedRests(s, p1.id, D)).toEqual([]);
+    const again = recommend(s, slot4);
+    expect(again[0]).toMatchObject({ personId: p2.id, owed: d2 });
+    expect(again.find((c) => c.personId === p1.id)!.owed).toBeNull();
+  });
+
+  it('「나올 수 있어요」를 눌러 둔 사람이 맨 앞이고, 그 가운데서는 이번 달 근무일이 적은 사람부터다', () => {
+    const s = seedDemo();
+    autoAssign(s, 'f1', D, 'day', NOW);
+    const slot4 = { factoryId: 'f1', date: D, shift: 'day' as const, postId: 'f1-L4' };
+    const off = recommend(s, slot4).filter((c) => c.type === 'off');
+    const [a, b] = off.slice(-2);
+    s.settings.avail = { [D]: [a.personId, b.personId] };
+    touch(s);
+    const top = recommend(s, slot4).slice(0, 2);
+    expect(top.every((c) => c.avail)).toBe(true);
+    expect(top[0].monthDays).toBeLessThanOrEqual(top[1].monthDays);
   });
 
   it('추천 목록에 전화번호가 함께 나온다(전화로 출근 가능 여부를 확인한다)', () => {

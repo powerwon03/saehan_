@@ -417,9 +417,7 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .sent-need{flex:1 1 100%;margin-top:-14px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
 .sent-row{display:inline-flex;gap:8px;align-items:center}
 .sent-f{font-weight:700}
-.sent-row .new-tag{margin-left:0}
-.new-tag{margin-left:6px;padding:1px 7px;border:0;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;font-weight:800;letter-spacing:.3px;cursor:pointer;vertical-align:middle}
-.new-tag:hover{background:#c93a3f}
+
 /* 반장이 새로 보내 바뀐 필요 인원: 색으로만 알린다 */
 .need-step.fresh{background:#fff1c2;box-shadow:0 0 0 2px #f2b705;border-radius:8px}
 /* 반장 「인원수」 화면: ① 배대 올리기 ② 산출 인원 ③ 보내기 */
@@ -436,3 +434,21 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .need-note{font-size:13px;margin:10px 0 0}
 .need-send{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;font-size:13px}
 .need-send .btn{min-height:46px;padding:0 28px;font-size:16px}
+/* 근로자 관리: 직무코드를 목록에서 바로 고치는 칸 */
+.code-in{width:112px;font-family:inherit}
+.code-in:focus{outline:2px solid var(--navy-2);outline-offset:0}
+/* 근로자 관리 → 휴무 순번 */
+.rest-key{display:inline-flex;gap:5px;align-items:center;margin-left:14px;white-space:nowrap}
+.rest-units{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
+.rest-unit{padding:14px 16px}
+.rest-head{display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:15px}
+.rest-head .muted{margin-left:auto;font-size:13px}
+.rest-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.rest-list li{display:flex;gap:8px;align-items:center;padding:5px 8px;border-radius:8px;font-size:14px}
+.rest-list li.last{background:#eef1f7}
+.rest-list li.next{background:var(--ok-bg);font-weight:700}
+.rest-list li.hit{box-shadow:0 0 0 2px var(--navy-2) inset}
+.rest-no{flex:0 0 22px;color:var(--text-2);font-size:12px;text-align:right}
+.rest-name{flex:0 1 auto}
+.rest-date{font-size:12px}
+.badge.rest-last{background:#dfe4ef;color:var(--navy)}

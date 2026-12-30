@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -277,6 +277,16 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   const times = shiftTimes(s, shift);
   const name = (id: string | null) => personName(s, id);
 
+  // 휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서대로 돈다
+  const rot = new Map<string, Map<string, { turn: number; last: boolean; lastRest: string | null }>>();
+  const turnOf = (p: Person | undefined) => {
+    if (!p) return { turn: 999, restLast: false, lastRest: null as string | null };
+    const group = groupOfPerson(p);
+    const key = `${p.factoryId}|${p.crew}|${group}`;
+    if (!rot.has(key)) rot.set(key, new Map(restRotation(s, p.factoryId, p.crew, group).map((x) => [x.person.id, { turn: x.turn, last: x.last, lastRest: x.lastRest }])));
+    const x = rot.get(key)!.get(p.id);
+    return { turn: x?.turn ?? 999, restLast: !!x?.last, lastRest: x?.lastRest ?? null };
+  };
   // 「자동 배치」를 누르기 전에는 그 교대 정규 근무자를 넣지 않고 「나올 사람 N명」으로만 보여 준다
   const placed = deptPlaced(s, date, shift);
   const depts = s.factories.map((f) => {
@@ -293,7 +303,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
           const line = isGrp(a.postId) ? '' : I.post.get(a.postId)?.code ?? '';
           if (isOut(a.personId)) {
             const info = outInfo(s, a.personId);
-            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', from: '', tag: 'out', line, out: true, monthDays: 0, gender: '' };
+            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', from: '', tag: 'out', line, out: true, monthDays: 0, gender: '', ...turnOf(undefined) };
           }
           const p = I.person.get(a.personId);
           // 대체 = 쉬는 날 나온 사람, 지원 = 다른 부서 · 다른 구분에서 온 사람
@@ -302,12 +312,12 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
             key: a.id, personId: a.personId, assignmentId: a.id, name: p?.name ?? '(삭제됨)', company: p?.affiliation ?? '', crew: p?.crew ?? '',
             // 다른 부서에서 지원 온 사람은 어느 부서 사람인지 짧게 붙인다(생산2팀 → 2)
             from: tag === 'support' && p && p.factoryId !== f.id ? deptShort(I.factory.get(p.factoryId)?.name ?? '') : '',
-            tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0, gender: p?.gender ?? '',
+            tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0, gender: p?.gender ?? '', ...turnOf(p),
           };
         }),
         ...(placed ? m.standby : []).map((p) => ({
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
-          from: '', tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string,
+          from: '', tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string, ...turnOf(p),
         })),
       ].sort((a, b) => Number(a.out) - Number(b.out) || Number(!!a.tag) - Number(!!b.tag) || a.name.localeCompare(b.name, 'ko'));
       const mine = abs.filter((a) => {
@@ -383,6 +393,32 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
         need: needSet(s, factory.id, date, shift, group) ? groupNeed(s, factory.id, date, shift, group) : null,
       })),
     })),
+  };
+}
+
+// ───────────── 관리자: 휴무 순번 ─────────────
+
+/**
+ * 인원이 남는 날 누가 쉴 차례인지: 부서 · 조 · 구분별로 이름 순서대로 세우고,
+ * 지난번에 누구까지 쉬었는지(last)와 다음 차례(next)를 알려 준다.
+ * owed = 회사 사정으로 쉬고 아직 대체근무로 갚지 않은 횟수(대체근무를 먼저 나올 사람).
+ */
+export function restView(s: State, now: number) {
+  const today = seoul(now).date;
+  const crews = [...new Set(s.people.filter((p) => p.active).map((p) => p.crew))].sort();
+  return {
+    today,
+    factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
+    units: s.factories.flatMap((f) => crews.flatMap((crew) => PLACE_GROUPS.map((group) => {
+      const list = restRotation(s, f.id, crew, group);
+      return {
+        factoryId: f.id, factory: f.name, crew, group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
+        people: list.map((x) => ({
+          id: x.person.id, name: x.person.name, empNo: x.person.empNo, lastRest: x.lastRest, rests: x.rests,
+          last: x.last, next: x.turn === 0 && list.length > 1, owed: owedRests(s, x.person.id, addDays(today, 1)).length,
+        })),
+      };
+    }))).filter((u) => u.people.length > 0),
   };
 }
 
