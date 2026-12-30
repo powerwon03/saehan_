@@ -832,7 +832,8 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     const sent = sentOf(s);
     expect(sent.at).toBeTruthy();
     expect(sent.fresh).toBe(true);
-    expect(Object.keys(sent).sort()).toEqual(['at', 'factory', 'factoryId', 'fresh']);
+    expect(Object.keys(sent).sort()).toEqual(['at', 'factory', 'factoryId', 'fresh', 'needs']);
+    expect(sent.needs.map((n) => [n.label, n.need])).toEqual([['BOX&운반', m0 + 1], ['품질검사', w0 - 2]]);
     expect([cell(s, 0, 'M').fresh, cell(s, 0, 'W').fresh]).toEqual([true, true]);
     expect(cell(s, 1, 'W').fresh).toBe(false); // 다른 부서는 그대로
     expect(s.messages.some((m) => /^1공장 \S+ 주간 반장이 필요 인원을 보냈습니다\.$/.test(m.body))).toBe(true);

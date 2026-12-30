@@ -279,6 +279,9 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   const times = shiftTimes(s, shift);
   const name = (id: string | null) => personName(s, id);
 
+  /** 반장이 보낸 수(구분별). 수가 정해진 구분만 */
+  const sentNumbers = (factoryId: string, dt: string, sh: Shift) => PLACE_GROUPS.filter((g) => needSet(s, factoryId, dt, sh, g))
+    .map((g) => ({ group: g, label: GROUP_LABEL[g], gender: GROUP_GENDER[g], need: groupNeed(s, factoryId, dt, sh, g) }));
   // 휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서대로 돈다
   const rot = new Map<string, Map<string, { turn: number; last: boolean; lastRest: string | null }>>();
   const turnOf = (p: Person | undefined) => {
@@ -375,7 +378,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     // 반장이 보낸 필요 인원(부서별): 보낸 시각과, 관리자가 아직 안 본 새 수인지(fresh). 아직 안 보낸 부서는 at 이 null
     sent: s.factories.map((f) => {
       const x = s.settings.sentNeed?.[`${date}|${shift}|${f.id}`];
-      return { factoryId: f.id, factory: f.name, at: x?.at ?? null, fresh: !!x?.unseen };
+      return { factoryId: f.id, factory: f.name, at: x?.at ?? null, fresh: !!x?.unseen, needs: x ? sentNumbers(f.id, date, shift) : [] };
     }),
     pendingLeaves: alertsView(s, now).total,
   };

@@ -32,10 +32,6 @@ async function copyText(text: string) {
 }
 
 /** 보낸 시각: 12/30 08:12 */
-const sentWhen = (isoStr: string) => {
-  const k = new Date(Date.parse(isoStr) + 9 * 3600000).toISOString();
-  return `${md(k.slice(0, 10))} ${k.slice(11, 16)}`;
-};
 
 export default function Dept({ act, refresh, say, onPending }: TabProps & { onPending: (n: number) => void }) {
   const [q, setQ] = useState<{ date?: string; shift?: string } | null>(null);
@@ -84,8 +80,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const minsLeft = (expiresAt: string) => Math.max(0, Math.ceil((Date.parse(expiresAt) - serverNow()) / 60000));
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
-  const { need, present, short, spare, unset, groups: groupCount } = d.summary;
-  const noNeed = unset === groupCount; // 반장이 아직 아무 곳도 안 보냈다
+  const { present } = d.summary;
   /** 그 구분에 지금 있는(배치 전이면 나올) 사람 수 */
   // 필요 인원을 − / + 로 처음 정할 때의 기준: 배치된 곳은 지금 인원, 아직 수가 없는 곳은 그 조 인원
   const now = (g: Any) => (d.placed && g.set ? g.count : g.expected);
@@ -152,35 +147,23 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
         </span>
       </div>
 
-      <div className="card big-summary" style={{ marginBottom: 14 }}>
-        <div>
-          <div className="label">필요{unset > 0 && !noNeed && <span className="muted" style={{ fontWeight: 500 }}> · 보낸 곳만</span>}</div>
-          <div className="n" style={noNeed ? { color: 'var(--text-2)' } : undefined}>{noNeed ? '미정' : `${need}명`}</div>
-        </div>
-        <div><div className="label">{d.placed ? '총인원' : '나올 사람'}</div><div className="n">{d.placed ? present : d.expected}명</div></div>
-        <div>
-          <div className="label">결과</div>
-          {d.placed && noNeed ? <div className="n" style={{ color: 'var(--text-2)' }}>인원수 대기</div> : d.placed ? (
-            <div className="n" style={{ color: short ? 'var(--danger)' : 'var(--ok)' }}>
-              {short ? `${short}명 부족` : spare ? `${spare}명 여유` : '딱 맞음'}
-              {short > 0 && spare > 0 && <span style={{ fontSize: 16, color: 'var(--ok)', marginLeft: 10 }}>다른 부서 {spare}명 여유</span>}
-            </div>
-          ) : <div className="n" style={{ color: 'var(--text-2)' }}>배치 전</div>}
+      {/* 맨 위에는 반장이 보낸 필요 인원만 보여 준다(보낸 시각 · 합계 · 결과는 적지 않는다). 바뀐 수는 아래 표의 필요 인원 칸 색으로만 알린다 */}
+      <div className="card sent-card" style={{ marginBottom: 14 }}>
+        <div className="sent-list">
+          <span className="sent-title">반장이 보낸 필요 인원</span>
+          {d.sent.map((x: Any) => (
+            <span key={x.factoryId} className="sent-row">
+              <span className="sent-f">{x.factory}</span>
+              {x.at && x.needs.length
+                ? x.needs.map((n: Any) => <span key={n.group} className="sent-n">{n.label} <b>{n.need}명</b></span>)
+                : <span className="muted">아직 안 보냄</span>}
+            </span>
+          ))}
         </div>
         <div className="summary-actions">
           {d.placed
             ? <button className="btn" onClick={auto} title="자동으로 보낸 지원을 되돌리고 부서별 인원을 다시 맞춥니다">다시 자동 배치</button>
-            : <button className="btn btn-primary" style={{ minHeight: 48, fontSize: 17 }} onClick={auto}>자동 배치</button>}
-        </div>
-        {/* 반장이 보낸 필요 인원: 언제 보냈는지. 바뀐 수는 아래 표의 필요 인원 칸 색으로만 알린다 */}
-        <div className="sent-need">
-          <strong>반장이 보낸 필요 인원</strong>
-          {d.sent.map((x: Any) => (
-            <span key={x.factoryId} className="sent-row">
-              <span className="sent-f">{x.factory}</span>
-              {x.at ? <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span> : <span className="muted">아직 안 보냄</span>}
-            </span>
-          ))}
+            : <button className="btn btn-primary" style={{ minHeight: 44, fontSize: 16 }} onClick={auto}>자동 배치</button>}
         </div>
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
@@ -210,6 +193,10 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                       title={[p.company, p.crew && `${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`, p.line && `라인 ${p.line}`].filter(Boolean).join(' · ')}>
                       {p.name}{p.from && <span className="slot-from">({p.from})</span>}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
                     </button>
+                  ))}
+                  {d.placed && g.set && g.diff < 0 && Array.from({ length: -g.diff }, (_, i) => (
+                    <button key={`empty${i}`} className="slot empty" title="눌러서 사람을 채웁니다" aria-label={`${dep.name} ${g.label} 빈자리 채우기`}
+                      onClick={() => setDlg({ kind: 'fill', dep, g })}>+</button>
                   ))}
                   {!d.placed && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>나올 사람 {g.expected}명</span>}
                   {d.placed && !g.set && !g.people.length && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>반장이 인원수를 보내면 배치됩니다</span>}

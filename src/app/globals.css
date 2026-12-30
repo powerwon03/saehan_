@@ -414,7 +414,6 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .need-total strong{font-size:18px;color:var(--text)}
 .need-warn{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fdf1d8;color:#6b4e00;font-size:13px;font-weight:600}
 /* 관리자 「배치」: 요약 칸 아래쪽 줄 = 반장이 보낸 필요 인원 */
-.sent-need{flex:1 1 100%;margin-top:-14px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
 .sent-row{display:inline-flex;gap:8px;align-items:center}
 .sent-f{font-weight:700}
 
@@ -447,3 +446,12 @@ table.grid.people-grid th,table.grid.people-grid td{padding-left:8px;padding-rig
 table.grid.eval tr.turn-next td{background:var(--ok-bg)}
 table.grid.eval tr.turn-last td{background:#eef1f7}
 .badge.rest-last{background:#dfe4ef;color:var(--navy)}
+/* 배치 화면 맨 위: 반장이 보낸 필요 인원만 */
+.sent-card{display:flex;gap:14px 24px;align-items:center;flex-wrap:wrap;padding:14px 20px}
+.sent-list{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;font-size:15px}
+.sent-title{color:var(--text-2);font-weight:700;font-size:13px}
+.sent-n{white-space:nowrap}
+.sent-n b{color:var(--navy);font-size:17px}
+/* 인원이 모자라는 만큼 나오는 빈칸: 누르면 사람을 채운다 */
+.slot.empty{border:1.5px dashed var(--danger);color:var(--danger);background:transparent;min-width:46px;justify-content:center;font-size:18px;line-height:1;font-weight:700}
+.slot.empty:hover{background:var(--danger-bg)}
