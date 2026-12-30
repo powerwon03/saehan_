@@ -2,11 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, dow, planWeekOf, planWeekShifts, seoulMs } from '@/lib/dates';
 import { effectivePlan, isOut, ix, monthWorkDays, needs, personName, recommend, scheduledShift, score } from '@/lib/engine';
-import { autoAssign, confirmBoard, fillOutsource, FlowError, placeOutsource, reportAbsence, replaceAssignment, unassign } from '@/lib/flows';
+import { autoAssign, confirmBoard, FlowError, reportAbsence, replaceAssignment, unassign } from '@/lib/flows';
 import { seedDemo, virtualize } from '@/lib/seed';
 import { pickDemoCast, stageDemoPlan } from '@/lib/demo';
 import { adminAction } from '@/server/actions';
-import { alertsView, attendanceView, boardView, defaultBoard, leavesView, outsourceView, planView } from '@/server/views';
+import { alertsView, attendanceView, boardView, defaultBoard, leavesView, planView } from '@/server/views';
 
 // 2025-04-28(월): 1공장 A조 주간 · B조 야간 · C조 휴무
 const D = '2025-04-28';
@@ -67,98 +67,6 @@ describe('라인 배정은 생산 제품 → 자리 경험 순', () => {
     // 제품 경험이 같으면 그 라인에 많이 서 본 사람
     b.productExperience = { [row.productId!]: 3 };
     expect(score(s, b, row, D, false)).toBeGreaterThan(score(s, a, row, D, false));
-  });
-});
-
-describe('아웃소싱(일용직) 인원 요청', () => {
-  /** 야간을 배치·확정한 뒤 라인 한 자리와 운반 한 자리를 결근으로 비운다 */
-  function setup() {
-    const s = seedDemo();
-    autoAssign(s, 'f1', D, 'night', NOW);
-    confirmBoard(s, 'f1', D, 'night', NOW);
-    const line = s.assignments.find((a) => a.postId === 'f1-L2')!;
-    const carry = s.assignments.find((a) => a.postId === 'f1-MV')!;
-    const abLine = reportAbsence(s, { personId: line.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'leader' }, NOW)!;
-    const abCarry = reportAbsence(s, { personId: carry.personId, date: D, shift: 'night', kind: 'absent', reportedBy: 'leader' }, NOW)!;
-    return { s, abLine, abCarry, agency: s.settings.agencies[0] };
-  }
-  const slot = { factoryId: 'f1', date: D, shift: 'night' as const };
-
-  it('검사원 자리는 「업체명-여」, 운반 자리는 「업체명-남」으로 채워지고 결근이 해결된다', () => {
-    const { s, abLine, abCarry, agency } = setup();
-    const a1 = placeOutsource(s, { ...slot, postId: 'f1-L2', agencyId: agency.id }, NOW);
-    const a2 = placeOutsource(s, { ...slot, postId: 'f1-MV', agencyId: agency.id }, NOW);
-    expect(isOut(a1.personId)).toBe(true);
-    expect(personName(s, a1.personId)).toBe(`${agency.name}-여`);
-    expect(personName(s, a2.personId)).toBe(`${agency.name}-남`);
-    expect(a1).toMatchObject({ source: 'out', locked: true });
-    expect(abLine).toMatchObject({ status: 'resolved', resolvedPersonId: a1.personId });
-    expect(abCarry.status).toBe('resolved');
-    // 사람 표에는 넣지 않는다
-    expect(s.people.some((p) => p.id === a1.personId)).toBe(false);
-  });
-
-  it('배치 화면에 업체별 인원과 업체에 보낼 문자 내용이 나온다', () => {
-    const { s, agency } = setup();
-    placeOutsource(s, { ...slot, postId: 'f1-L2', agencyId: agency.id }, NOW);
-    placeOutsource(s, { ...slot, postId: 'f1-MV', agencyId: agency.id }, NOW);
-    const v = boardView(s, NOW, slot);
-    expect(v.outsourcing).toHaveLength(1);
-    expect(v.outsourcing[0]).toMatchObject({ name: agency.name, male: 1, female: 1, total: 2 });
-    expect(v.outsourcing[0].text).toBe(
-      ['[새한 프라텍] 인원 요청드립니다.', '4/28(월) 야간 20:00~08:00 · 1공장', '운반&박스(남) 1명', '품질검사원(여) 1명', '합계 2명'].join('\n'),
-    );
-    const chip = v.rows.find((r) => r.postId === 'f1-L2')!.assigned.find((a) => a.out)!;
-    expect(chip.name).toBe(`${agency.name}-여`);
-    expect(v.rows.find((r) => r.postId === 'f1-L2')!.vacancies).toBe(0);
-    expect(v.absences.find((a) => a.postId === 'f1-L2')!.resolvedName).toBe(`${agency.name}-여`);
-    // 월 근태표에는 업체별 투입 인원이 따로 나온다
-    expect(attendanceView(s, '2025-04').outsourced).toEqual([{ date: D, shift: 'night', factory: '1공장', agency: agency.name, male: 1, female: 1 }]);
-    // 「아웃소싱」 메뉴: 그 달의 요청 현황과 업체별 합계
-    const o = outsourceView(s, NOW, {});
-    expect(o).toMatchObject({ month: '2025-04', total: 2 });
-    expect(o.rows).toEqual([{ date: D, shift: 'night', factoryId: 'f1', factory: '1공장', agencyId: agency.id, agency: agency.name, male: 1, female: 1 }]);
-    expect(o.agencies.find((a) => a.id === agency.id)).toMatchObject({ name: agency.name, male: 1, female: 1, total: 2 });
-    expect(o.agencies.find((a) => a.id !== agency.id)).toMatchObject({ total: 0 });
-    expect(outsourceView(s, NOW, { month: '2025-05' })).toMatchObject({ month: '2025-05', total: 0, rows: [] });
-  });
-
-  it('남은 빈자리를 한 번에 채우고, 다 찬 자리에는 더 넣지 못한다', () => {
-    const { s, agency } = setup();
-    expect(fillOutsource(s, { ...slot, agencyId: agency.id }, NOW)).toBe(2);
-    expect(fillOutsource(s, { ...slot, agencyId: agency.id }, NOW)).toBe(0);
-    expect(() => placeOutsource(s, { ...slot, postId: 'f1-L2', agencyId: agency.id }, NOW)).toThrow(FlowError);
-    expect(() => placeOutsource(s, { ...slot, postId: 'f1-L3', agencyId: '없는업체' }, NOW)).toThrow('업체');
-  });
-
-  it('다시 자동 배치해도 남고, 직원으로 바꾸거나 자리에서 뺄 수 있다', () => {
-    const { s, agency } = setup();
-    const a = placeOutsource(s, { ...slot, postId: 'f1-L2', agencyId: agency.id }, NOW);
-    autoAssign(s, 'f1', D, 'night', NOW);
-    confirmBoard(s, 'f1', D, 'night', NOW);
-    expect(s.assignments.some((x) => x.id === a.id)).toBe(true);
-    expect(s.messages.some((m) => m.personId === a.personId)).toBe(false);
-    const off = recommend(s, { ...slot, postId: 'f1-L3' }).find((c) => c.type === 'off')!;
-    replaceAssignment(s, a.id, off.personId, NOW);
-    expect(s.assignments.some((x) => isOut(x.personId))).toBe(false);
-    expect(s.assignments.some((x) => x.personId === off.personId && x.postId === 'f1-L2')).toBe(true);
-    // 그 직원을 빼면 다시 빈자리가 되어 아웃소싱으로 채울 수 있다
-    unassign(s, s.assignments.find((x) => x.personId === off.personId)!.id);
-    const b = placeOutsource(s, { ...slot, postId: 'f1-L2', agencyId: agency.id }, NOW);
-    unassign(s, b.id);
-    expect(s.assignments.some((x) => x.id === b.id)).toBe(false);
-  });
-
-  it('업체를 등록·수정·삭제할 수 있고, 지워도 배치표에는 「아웃소싱-여」로 남는다', () => {
-    const { s } = setup();
-    const { id } = adminAction(s, NOW, { type: 'agencySave', name: '새인력', phone: '010-2222-3333' }) as { id: string };
-    expect(() => adminAction(s, NOW, { type: 'agencySave', name: '새인력' })).toThrow('이미 있는');
-    adminAction(s, NOW, { type: 'agencySave', id, name: '새인력2', phone: '' });
-    expect(s.settings.agencies.find((x) => x.id === id)).toMatchObject({ name: '새인력2', phone: '' });
-    adminAction(s, NOW, { type: 'placeOutsource', ...slot, postId: 'f1-L2', agencyId: id });
-    adminAction(s, NOW, { type: 'agencyDelete', id });
-    const out = s.assignments.find((x) => isOut(x.personId))!;
-    expect(personName(s, out.personId)).toBe('아웃소싱-여');
   });
 });
 
@@ -316,15 +224,6 @@ describe('시연 준비(체험 회사)', () => {
     expect(on.settings.demoRealNames).toBeUndefined(); // 체험 회사 설정에는 남기지 않는다
   });
 
-  it('체험 회사의 아웃소싱 업체는 가상 이름으로 바꾸고, 실제 이름을 쓰기로 했을 때만 그대로 둔다(전화 · 업체용 주소는 옮기지 않는다)', () => {
-    const real = seedDemo();
-    real.settings.agencies = [{ id: 'ag1', name: '협력사하나', phone: '010-1111-2222', token: 'k'.repeat(20) }, { id: 'ag2', name: '협력사둘', phone: '' }];
-    expect(virtualize(real).settings.agencies.map((a) => a.name)).toEqual(['가람인력', '한빛인력']);
-    real.settings.demoRealNames = true;
-    expect(virtualize(real).settings.agencies).toEqual([{ id: 'ag1', name: '협력사하나', phone: '' }, { id: 'ag2', name: '협력사둘', phone: '' }]);
-    real.settings.agencies = [];
-    expect(virtualize(real).settings.agencies.map((a) => a.name)).toEqual(['가람인력', '한빛인력']); // 실제 회사에 없으면 체험용 두 곳
-  });
 });
 
 describe('배치 화면', () => {

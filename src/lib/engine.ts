@@ -66,54 +66,22 @@ export function ix(s: State): Ix {
   return I;
 }
 
-// ───────────────────────── 아웃소싱(일용직) 인력 ─────────────────────────
-// 업체에 인원수만 요청하고 누가 올지는 정해지지 않으므로 사람 표에 넣지 않는다.
-// 배치에는 `out:업체id:성별:난수` 를 사람 id 자리에 적고, 화면에는 「업체명-남」「업체명-여」로 보인다.
+// ───────────── 예전 외부(일용직) 인력 ─────────────
+// 아웃소싱 기능은 뺐다. 예전에 넣어 둔 자리(personId 가 out: 으로 시작)를 읽고 뺄 수 있게만 남겨 둔다.
 
 export const isOut = (personId: string | null | undefined) => !!personId && personId.startsWith('out:');
 
 /** 그 자리에 요청할 일용직 구분: 품질검사원 자리는 여, 그 밖(운반·박스 등)은 남 */
 export const outGender = (post: Post): 'M' | 'F' => (post.role === LINE_ROLE ? 'F' : 'M');
 
-export const outId = (agencyId: string, gender: 'M' | 'F') => `out:${agencyId}:${gender}:${uid('x').slice(2)}`;
-
 export function outInfo(s: State, personId: string) {
   const [, agencyId = '', g = 'F'] = personId.split(':');
   const gender: 'M' | 'F' = g === 'M' ? 'M' : 'F';
   const agency = s.settings.agencies.find((a) => a.id === agencyId);
-  return { agencyId, gender, agency, name: `${agency?.name ?? '아웃소싱'}-${gender === 'M' ? '남' : '여'}` };
+  return { agencyId, gender, agency, name: `${agency?.name ?? '외부'}-${gender === 'M' ? '남' : '여'}` };
 }
 
-/**
- * 그 부서 · 구분에 인원을 요청할 때 먼저 권하는 업체.
- * ① 그 부서 · 구분에 가장 최근에 요청한 업체 → ② 그 부서 · 구분 근무자가 가장 많이 속한 업체
- * → ③ 그 부서 근무자가 가장 많이 속한 업체 → ④ 회사 전체에서 가장 많이 속한 업체 → ⑤ 맨 앞 업체.
- * 근무자의 소속 회사 이름과 업체 이름이 같으면 그 업체 소속으로 센다.
- */
-export function recommendAgency(s: State, factoryId: string, group: 'M' | 'W' | 'F'): string | null {
-  const agencies = s.settings.agencies;
-  if (!agencies.length) return null;
-  const gender = group === 'W' ? 'F' : 'M';
-  let last: { id: string; at: string } | null = null;
-  for (const a of s.assignments) {
-    if (a.factoryId !== factoryId || !isOut(a.personId)) continue;
-    const info = outInfo(s, a.personId);
-    if (!info.agency || info.gender !== gender) continue;
-    if (!last || a.createdAt > last.at) last = { id: info.agencyId, at: a.createdAt };
-  }
-  if (last) return last.id;
-  const byName = new Map(agencies.map((a) => [a.name.trim(), a.id]));
-  const top = (people: Person[]) => {
-    const n = new Map<string, number>();
-    for (const p of people) { const id = byName.get((p.affiliation ?? '').trim()); if (id) n.set(id, (n.get(id) ?? 0) + 1); }
-    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  };
-  const active = s.people.filter((p) => p.active);
-  const here = active.filter((p) => p.factoryId === factoryId);
-  return top(here.filter((p) => groupOfRole(p.role) === group)) ?? top(here) ?? top(active) ?? agencies[0].id;
-}
-
-/** 사람 이름. 아웃소싱 인력이면 「업체명-여」 */
+/** 사람 이름. 예전 외부 인력이면 「업체명-여」 */
 export function personName(s: State, personId: string | null | undefined): string {
   if (!personId) return '';
   if (isOut(personId)) return outInfo(s, personId).name;
@@ -515,7 +483,7 @@ export function planAssign(s: State, factoryId: string, date: string, shift: Shi
     else vacant.push(row);
   }
 
-  // 7. 부서에 배치된 아웃소싱 인력을 남은 빈자리에 넣는다(품질검사 자리는 여, 그 밖은 남).
+  // 7. 부서에 남아 있는 예전 외부 인력을 남은 빈자리에 넣는다(품질검사 자리는 여, 그 밖은 남).
   let vacancies = vacant.length;
   for (const a of loose.filter((x) => isOut(x.personId))) {
     const g = outInfo(s, a.personId).gender;

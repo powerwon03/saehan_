@@ -1,6 +1,6 @@
 'use client';
 // 관리 → 제품 · 라인: 제품 마스터(코드로만 선택하게), 공장별 라인·고정 자리, 관리자 비밀번호 바꾸기, 반장 계정 비밀번호 정하기.
-// 필요 인원은 배치 화면에서 − / + 로 정한다. (아웃소싱 업체는 「아웃소싱」 메뉴에 있다)
+// 필요 인원은 배치 화면에서 − / + 로 정한다.
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
@@ -92,7 +92,7 @@ export default function Master({ act, refresh, say, me }: TabProps) {
 
       <h2 style={{ fontSize: 17, margin: '24px 0 6px' }}>부서별 정원 <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>한 교대에 서는 인원 · 「교대 근무표」 양식의 조별 자리 수</span></h2>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 10px' }}>
-        적어 두면 「배치」 화면과 아웃소싱 예상의 필요 인원이 이 숫자가 됩니다. 비워 두면 라인별 필요 인원의 합계를 씁니다.
+        적어 두면 「배치」 화면의 필요 인원이 이 숫자가 됩니다. 비워 두면 라인별 필요 인원의 합계를 씁니다.
       </p>
       <table className="grid" style={{ maxWidth: 560 }}>
         <thead><tr><th>부서</th>{GROUPS.map((g) => <th key={g}>{GROUP_GENDER[g] ? `${GROUP_GENDER[g]} ` : ''}{GROUP_LABEL[g]}</th>)}<th>계</th></tr></thead>

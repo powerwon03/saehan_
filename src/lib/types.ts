@@ -84,7 +84,7 @@ export interface Person {
   leftAt: string | null;
 }
 
-/** out = 아웃소싱(일용직) 인력. 이때 personId 는 사람 표에 없는 `out:업체:성별:난수` 꼴이다 */
+/** out = 예전 외부(일용직) 인력(지금은 새로 만들지 않는다). 이때 personId 는 사람 표에 없는 `out:업체:성별:난수` 꼴이다 */
 export type AssignSource = 'auto' | 'manual' | 'sub' | 'move' | 'out';
 
 export interface Assignment {
@@ -171,7 +171,7 @@ export interface Message {
   at: string;
 }
 
-/** 아웃소싱(일용직) 업체 */
+/** 예전 아웃소싱 업체(기능은 뺐고, 저장된 설정을 읽기 위해 모양만 남긴다) */
 export interface Agency {
   id: string;
   name: string;
@@ -199,7 +199,7 @@ export interface Settings {
   carryExtraLines: number;
   /** 데모 시계: 실제 시각에 더하는 분 */
   clockOffsetMin: number;
-  /** 아웃소싱(일용직) 업체 목록 */
+  /** 예전 아웃소싱 업체 목록(쓰지 않음) */
   agencies: Agency[];
   /** 확정된 주간 생산계획. `공장id|그 주 금요일` → true (없으면 임시) */
   planWeeks: Record<string, boolean>;
@@ -211,12 +211,12 @@ export interface Settings {
    * 반장이 관리자에게 보낸 필요 인원의 기록. `날짜|교대|공장id` → 보낸 시각, 마지막으로 수가 바뀐 시각과 내용.
    * 수 자체는 needOverrides 의 부서 단위 값(`grp:공장:구분`)으로 들어간다.
    */
-  sentNeed?: Record<string, { at: string; changedAt?: string; change?: string }>;
+  sentNeed?: Record<string, { at: string; changedAt?: string; change?: string; unseen?: boolean; fresh?: string[] }>;
   /** 그 교대에만 쓰는 필요 인원. `날짜|교대|자리id` → 인원. 자리id 가 `grp:공장:구분` 이면 부서 단위 */
   needOverrides: Record<string, number>;
   /**
    * 부서 · 구분의 정원(한 교대에 서는 인원). `공장id|구분` → 인원. 실제 「교대 근무표」 양식의 조별 자리 수와 같다.
-   * 정해 두면 「배치」 화면과 아웃소싱 예상의 필요 인원이 이 값이 된다. 없으면 라인·자리 필요 인원의 합계를 쓴다.
+   * 정해 두면 「배치」 화면의 필요 인원이 이 값이 된다. 없으면 라인·자리 필요 인원의 합계를 쓴다.
    */
   groupQuota?: Record<string, number>;
   /**
@@ -228,7 +228,7 @@ export interface Settings {
   hardPosts: string[];
   /** 쉬는 날 「나올 수 있어요」 표시. 날짜 → 사람 id 목록 */
   avail: Record<string, string[]>;
-  /** 아웃소싱 업체의 확인. `업체id|날짜|교대|공장id` → 확인한 시각 */
+  /** 예전 아웃소싱 업체의 확인(쓰지 않음) */
   agencyConfirm: Record<string, string>;
   /**
    * 관리자가 「배치」에서 「자동 배치」를 누른 교대. 키 = 날짜|교대, 값 = 누른 시각.

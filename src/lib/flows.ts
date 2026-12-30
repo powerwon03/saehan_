@@ -5,7 +5,7 @@ import type {
 } from './types';
 import {
   boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs,
-  outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
+  outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
 import { GROUP_LABEL, KIND_LABEL, SHIFT_LABEL, md } from './labels';
@@ -165,7 +165,7 @@ export function replaceAssignment(s: State, assignmentId: string, newPersonId: s
   const rowA = rowFor(s, a.factoryId, a.date, a.shift, a.postId);
   if (other) {
     if (other.shift !== a.shift || other.factoryId !== a.factoryId) throw new FlowError('이미 같은 날 다른 배치표에 들어가 있습니다.');
-    if (!old) throw new FlowError('아웃소싱 자리는 맞바꿀 수 없습니다. 자리에 없는 사람을 고르거나 먼저 빼 주세요.');
+    if (!old) throw new FlowError('이 자리는 맞바꿀 수 없습니다. 자리에 없는 사람을 고르거나 먼저 빼 주세요.');
     const rowB = rowFor(s, other.factoryId, other.date, other.shift, other.postId);
     delAsg(s, a.id);
     delAsg(s, other.id);
@@ -205,7 +205,7 @@ export function toLine(
   if (cur?.postId === o.postId) return cur;
   getBoard(s, o.date, o.shift, o.factoryId);
   if (cur) delAsg(s, cur.id);
-  // 대체 · 지원 · 아웃소싱 표시는 라인에 들어가도 그대로 둔다
+  // 대체 · 지원 표시는 라인에 들어가도 그대로 둔다
   const a: Assignment = p
     ? mkAssignment(s, row, p, o.date, o.shift, cur && cur.source !== 'auto' ? cur.source : 'manual', true, '반장 배치', now)
     : { ...cur!, id: uid('as'), postId: o.postId, flags: [], counted: false, createdAt: iso(now) };
@@ -218,7 +218,7 @@ export function toLine(
   return a;
 }
 
-/** 라인에서 빼서 명단(라인 미정)으로 돌린다. 관리자가 넣어 준 대체 · 지원 · 아웃소싱 인원은 부서에 그대로 남는다. */
+/** 라인에서 빼서 명단(라인 미정)으로 돌린다. 관리자가 넣어 준 대체 · 지원 인원은 부서에 그대로 남는다. */
 export function offLine(s: State, assignmentId: string) {
   const a = s.assignments.find((x) => x.id === assignmentId);
   if (!a) throw new FlowError('없는 배치입니다.');
@@ -428,7 +428,8 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
 /**
  * 반장이 그 날짜 · 교대에 필요한 인원수를 관리자에게 보낸다(생산 배대를 보고 정한 수).
  * 보낸 수가 관리자 「배치」 화면의 부서 필요 인원이 된다. 몇 번이든 다시 보낼 수 있다.
- * 관리자가 이미 자동 배치한 교대면 바뀐 수에 맞춰 다시 자동 배치하고, 바뀐 내용을 남겨 관리자가 볼 수 있게 한다.
+ * 관리자가 이미 자동 배치한 교대면 바뀐 수에 맞춰 다시 자동 배치한다.
+ * 관리자 화면에는 과정을 적지 않고, 새로 온 수라는 표시(unseen · fresh = 수가 바뀐 구분)만 남긴다. 관리자가 표시를 누르면 지운다.
  */
 export function sendNeed(
   s: State, o: { factoryId: string; date: string; shift: Shift; need: Partial<Record<Group, number>> }, now: number,
@@ -442,40 +443,40 @@ export function sendNeed(
   s.settings.needOverrides = overrides;
 
   const changed = groups.filter((g) => before.get(g) !== o.need[g]);
-  const parts = [changed.map((g) => `${GROUP_LABEL[g]} ${before.get(g)}→${o.need[g]}명`).join(', ')];
   let replaced = false;
   if (changed.length && deptPlaced(s, o.date, o.shift)) {
-    // 이미 자동 배치한 교대: 바뀐 수에 맞춰 다시 맞추고, 누가 새로 가고 누가 돌아왔는지 적는다
-    const autos = () => new Map(s.assignments
-      .filter((a) => a.date === o.date && a.shift === o.shift && isGrp(a.postId) && a.reason === AUTO_SUPPORT)
-      .map((a) => [`${a.personId}|${a.postId}`, a] as const));
-    const name = (a: Assignment) => ix(s).person.get(a.personId)?.name ?? '';
-    const where = (a: Assignment) => `${ix(s).factory.get(a.factoryId)?.name ?? ''} ${GROUP_LABEL[grpInfo(a.postId).group]}`;
-    const was = autos();
-    const r = autoDept(s, o.date, o.shift, now);
-    const is = autos();
-    const went = [...is].filter(([k]) => !was.has(k)).map(([, a]) => `${name(a)}(${where(a)})`);
-    const back = [...was].filter(([k]) => !is.has(k)).map(([, a]) => name(a));
-    const spare = s.factories.reduce((n, f) => n + (['W', 'M'] as Group[]).reduce((m, g) =>
-      m + Math.max(0, groupMembers(s, f.id, o.date, o.shift, g).count - groupNeed(s, f.id, o.date, o.shift, g)), 0), 0);
-    parts.push('다시 자동 배치함');
-    if (went.length) parts.push(`지원 보냄: ${went.join(', ')}`);
-    if (back.length) parts.push(`지원 되돌림: ${back.join(', ')}`);
-    if (r.short) parts.push(`아직 ${r.short}명 부족`);
-    if (spare) parts.push(`${spare}명 여유`);
+    autoDept(s, o.date, o.shift, now);
     replaced = true;
   }
   const key = `${o.date}|${o.shift}|${o.factoryId}`;
   const prev = s.settings.sentNeed?.[key];
-  const change = changed.length ? parts.join(' · ') : '';
+  const news = changed.length > 0 || !prev;
   s.settings.sentNeed = {
     ...(s.settings.sentNeed ?? {}),
-    [key]: changed.length ? { at: iso(now), changedAt: iso(now), change } : { ...prev, at: iso(now) },
+    [key]: {
+      at: iso(now),
+      ...(changed.length ? { changedAt: iso(now) } : prev?.changedAt ? { changedAt: prev.changedAt } : {}),
+      ...(news || prev?.unseen ? { unseen: true } : {}),
+      fresh: [...new Set([...(prev?.fresh ?? []), ...changed])],
+    },
   };
-  if (changed.length || !prev) {
-    notify(s, null, `${factory.name} ${md(o.date)} ${SHIFT_LABEL[o.shift]} 반장이 보낸 필요 인원: ${change || '지금 수 그대로'}`, 'admin', now);
+  if (news) notify(s, null, `${factory.name} ${md(o.date)} ${SHIFT_LABEL[o.shift]} 반장이 필요 인원을 ${prev ? '바꿨습니다' : '보냈습니다'}.`, 'admin', now);
+  return { changed: changed.length, replaced };
+}
+
+/** 관리자가 「NEW」 표시를 눌러 그 교대의 새 인원수를 봤다고 적는다 */
+export function seenNeed(s: State, date: string, shift: Shift) {
+  const next = { ...(s.settings.sentNeed ?? {}) };
+  let n = 0;
+  for (const f of s.factories) {
+    const key = `${date}|${shift}|${f.id}`;
+    const x = next[key];
+    if (!x || (!x.unseen && !x.fresh?.length)) continue;
+    next[key] = { at: x.at, ...(x.changedAt ? { changedAt: x.changedAt } : {}) };
+    n++;
   }
-  return { changed: changed.length, replaced, change };
+  if (n) s.settings.sentNeed = next;
+  return n;
 }
 
 // ───────────── 부서 단위 배치(관리자) ─────────────
@@ -544,73 +545,6 @@ export function swapPerson(s: State, o: { date: string; shift: Shift; personId: 
   else if (cur) delAsg(s, cur.id);
   placeGroup(s, { factoryId: at.factoryId, date: o.date, shift: o.shift, group: at.group, personId: B.id }, now);
   return { swapped: false };
-}
-
-/** 부서 · 구분에 아웃소싱 인력을 요청한다(인원수만). 배치표에는 「업체명-남」「업체명-여」로 적힌다. */
-export function outsourceGroup(
-  s: State, o: { factoryId: string; date: string; shift: Shift; group: Group; agencyId: string; count: number }, now: number,
-) {
-  const ag = agencyOf(s, o.agencyId);
-  const postId = grpId(o.factoryId, o.group);
-  rowFor(s, o.factoryId, o.date, o.shift, postId);
-  getBoard(s, o.date, o.shift, o.factoryId);
-  const n = Math.max(1, Math.min(20, Math.round(o.count) || 1));
-  for (let i = 0; i < n; i++) {
-    const a: Assignment = {
-      id: uid('as'), date: o.date, shift: o.shift, factoryId: o.factoryId, postId,
-      personId: outId(ag.id, o.group === 'W' ? 'F' : 'M'), source: 'out', locked: true, reason: '아웃소싱', flags: [],
-      counted: false, createdAt: iso(now),
-    };
-    s.assignments.push(a);
-    touch(s);
-    const ab = openAt(s, o, postId);
-    if (ab) filled(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
-  }
-  unconfirm(s, ag.id, o);
-  return n;
-}
-
-/** 요청 인원이 바뀌면 업체가 눌러 둔 「확인」을 지운다(바뀐 인원을 다시 확인하게) */
-function unconfirm(s: State, agencyId: string, o: { factoryId: string; date: string; shift: Shift }) {
-  const key = `${agencyId}|${o.date}|${o.shift}|${o.factoryId}`;
-  if (!s.settings.agencyConfirm?.[key]) return;
-  const next = { ...s.settings.agencyConfirm };
-  delete next[key];
-  s.settings.agencyConfirm = next;
-}
-
-/** 그 부서 · 구분에 한 업체로 요청해 둔 인원을 모두 취소한다. 취소한 인원수를 돌려준다. */
-export function cancelOutsource(s: State, o: { factoryId: string; date: string; shift: Shift; group: Group; agencyId: string }) {
-  const mine = groupMembers(s, o.factoryId, o.date, o.shift, o.group).assigned
-    .filter((a) => isOut(a.personId) && outInfo(s, a.personId).agencyId === o.agencyId);
-  for (const a of mine) delAsg(s, a.id);
-  if (mine.length) unconfirm(s, o.agencyId, o);
-  return mine.length;
-}
-
-/**
- * 앞으로 며칠 동안 모자라는 인원(남 BOX&운반 · 여 품질검사)을 부서마다 권하는 업체에 한 번에 요청한다.
- * 이미 시작한 교대는 건너뛴다. 업체별로 요청한 인원수를 돌려준다.
- */
-export function outsourceShortAll(s: State, today: string, days: number, now: number) {
-  if (!s.settings.agencies.length) throw new FlowError('먼저 업체를 등록하세요.');
-  const by = new Map<string, number>();
-  for (let i = 0; i < days; i++) {
-    const date = addDays(today, i);
-    for (const shift of ['day', 'night'] as Shift[]) {
-      if (now >= seoulMs(date, shift === 'day' ? s.settings.dayStart : s.settings.nightStart)) continue;
-      for (const f of s.factories) {
-        for (const group of ['M', 'W'] as Group[]) {
-          const lack = groupNeed(s, f.id, date, shift, group) - groupMembers(s, f.id, date, shift, group).count;
-          const agencyId = lack > 0 ? recommendAgency(s, f.id, group) : null;
-          if (!agencyId) continue;
-          const n = outsourceGroup(s, { factoryId: f.id, date, shift, group, agencyId, count: Math.min(20, lack) }, now);
-          by.set(agencyId, (by.get(agencyId) ?? 0) + n);
-        }
-      }
-    }
-  }
-  return [...by.entries()].map(([agencyId, count]) => ({ agencyId, name: s.settings.agencies.find((x) => x.id === agencyId)?.name ?? '', count }));
 }
 
 /**
@@ -702,60 +636,6 @@ export function requestExpiry(s: State, date: string, shift: Shift, now: number)
   const start = seoulMs(date, shift === 'day' ? s.settings.dayStart : s.settings.nightStart);
   if (start - now > 6 * 3600000) return Math.min(now + 24 * 3600000, start - 3 * 3600000);
   return now + s.settings.expiryMin * 60000;
-}
-
-// ───────────── 아웃소싱(일용직) 인력 ─────────────
-// 내부(쉬는 사람)로 못 채운 자리는 업체에 인원수만 요청한다. 배치표에는 「업체명-남」「업체명-여」로 적는다.
-
-function agencyOf(s: State, agencyId: string) {
-  const ag = s.settings.agencies.find((x) => x.id === agencyId);
-  if (!ag) throw new FlowError('아웃소싱 업체를 먼저 등록하세요.');
-  return ag;
-}
-
-/** 빈자리 하나를 아웃소싱 인력으로 채운다. 그 자리의 열린 결근이 있으면 해결로 닫는다. */
-export function placeOutsource(
-  s: State, o: { factoryId: string; date: string; shift: Shift; postId: string; agencyId: string }, now: number,
-) {
-  const ag = agencyOf(s, o.agencyId);
-  const row = rowFor(s, o.factoryId, o.date, o.shift, o.postId);
-  const board = getBoard(s, o.date, o.shift, o.factoryId);
-  if (filledAt(s, o.factoryId, o.date, o.shift, o.postId) >= row.need) throw new FlowError('이 자리는 이미 다 찼습니다.');
-  const gender = outGender(row.post);
-  const spare = isGrp(o.postId) ? undefined : (ix(s).asgBoard.get(board.id) ?? []).find((x) => {
-    if (!isGrp(x.postId) || !isOut(x.personId)) return false;
-    const info = outInfo(s, x.personId);
-    return info.agencyId === ag.id && info.gender === gender;
-  });
-  let a: Assignment;
-  if (spare) {
-    // 부서 단위로 먼저 요청해 둔 인원을 이 라인에 세운다(새로 요청하지 않는다)
-    spare.postId = o.postId;
-    a = spare;
-  } else {
-    a = {
-      id: uid('as'), date: o.date, shift: o.shift, factoryId: o.factoryId, postId: o.postId,
-      personId: outId(ag.id, gender), source: 'out', locked: true, reason: '아웃소싱', flags: [],
-      counted: false, createdAt: iso(now),
-    };
-    s.assignments.push(a);
-  }
-  touch(s);
-  const ab = s.absences.find((x) => x.date === o.date && x.shift === o.shift && x.factoryId === o.factoryId
-    && x.postId === o.postId && (x.status === 'decided' || x.status === 'in-progress'));
-  if (ab) filled(s, ab, { id: a.personId, name: outInfo(s, a.personId).name }, now);
-  return a;
-}
-
-/** 그 교대의 남은 빈자리를 모두 한 업체의 아웃소싱 인력으로 채운다. 채운 수를 돌려준다. */
-export function fillOutsource(s: State, o: { factoryId: string; date: string; shift: Shift; agencyId: string }, now: number) {
-  agencyOf(s, o.agencyId);
-  let n = 0;
-  for (const row of needs(s, o.factoryId, o.date, o.shift)) {
-    const here = (ix(s).asgBoard.get(boardId(o.date, o.shift, o.factoryId)) ?? []).filter((a) => a.postId === row.post.id).length;
-    for (let i = here; i < row.need; i++) { placeOutsource(s, { ...o, postId: row.post.id }, now); n++; }
-  }
-  return n;
 }
 
 /** 쉬는 사람에게 「요청」 — 여러 명에게 동시에 보낼 수 있다. */

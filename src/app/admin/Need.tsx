@@ -99,7 +99,7 @@ export default function Need({ act, refresh, say }: TabProps) {
     setBusy(false);
     if (!r) return;
     shown.current = ''; // 보낸 값으로 다시 채운다
-    say(r.replaced ? '관리자에게 보냈습니다. 이미 배치한 교대는 바뀐 수에 맞춰 다시 배치됐습니다.' : '관리자에게 보냈습니다.');
+    say('관리자에게 보냈습니다.');
   };
   const sheet = file?.sheets[tab];
 

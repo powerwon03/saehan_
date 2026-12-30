@@ -71,12 +71,12 @@ describe('로그인', () => {
     for (const type of ['confirm', 'setPlan', 'needSet', 'toLine', 'offLine', 'foldLine', 'absence', 'cancelAbsence']) {
       expect(leaderCan({ type, date: '2026-01-05', shift: 'day', postId: 'f1-L1' })).toBe(false);
     }
-    // 자동 배치 · 사람 넣기 · 쉬는 사람에게 요청 · 아웃소싱은 관리자의 일이다
-    for (const type of ['autoDept', 'autoAssign', 'placeManual', 'replace', 'unassign', 'request', 'placeAbsence', 'placeOutsource', 'fillOutsource', 'agencySave']) {
+    // 자동 배치 · 사람 넣기 · 쉬는 사람에게 요청은 관리자의 일이다
+    for (const type of ['autoDept', 'autoAssign', 'placeManual', 'replace', 'unassign', 'request', 'placeAbsence']) {
       expect(leaderCan({ type, date: '2026-01-05' })).toBe(false);
     }
     for (const type of ['placeGroup', 'groupNeed', 'giveRest', 'leaveDecide', 'personSave', 'personDelete', 'importPeople', 'settingsSave', 'postSave',
-      'productSave', 'agencyDelete', 'agencyToken', 'adminPassword', 'leaderPassword', 'unlock', 'demoReset', 'planWeek']) {
+      'productSave', 'adminPassword', 'leaderPassword', 'unlock', 'demoReset', 'planWeek']) {
       expect(leaderCan({ type, date: '2026-01-05' })).toBe(false);
     }
   });

@@ -2,8 +2,8 @@
 import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from '@/lib/types';
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
-  autoAssign, autoDept, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
-  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
+  autoAssign, autoDept, cancelAbsence, cancelLeave, confirmBoard, decideLeave, FlowError, giveRest, placeForAbsence,
+  placeGroup, placeManual, pruneSettings, seenNeed, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -350,18 +350,6 @@ function fridayOf(v: unknown): string {
   return d;
 }
 
-function saveAgency(s: State, a: A) {
-  const name = str(a.name, 30);
-  if (!name) throw new FlowError('업체 이름을 입력하세요.');
-  const id = str(a.id);
-  if (s.settings.agencies.some((x) => x.name === name && x.id !== id)) throw new FlowError(`이미 있는 업체입니다: ${name}`);
-  const cur = s.settings.agencies.find((x) => x.id === id);
-  if (cur) { cur.name = name; cur.phone = str(a.phone, 20); return cur.id; }
-  const ag = { id: uid('ag').replace(/[^a-z0-9]/gi, ''), name, phone: str(a.phone, 20) };
-  s.settings.agencies = [...s.settings.agencies, ag];
-  return ag.id;
-}
-
 function saveSettings(s: State, a: A) {
   const v = (a.settings ?? {}) as A;
   const st = s.settings;
@@ -415,19 +403,6 @@ function runAdmin(s: State, now: number, a: A): unknown {
     case 'placeGroup':
       placeGroup(s, { ...slot(), group: groupOf(a.group), personId: str(a.personId) }, now);
       return;
-    case 'outsourceGroup':
-      return { placed: outsourceGroup(s, { ...slot(), group: groupOf(a.group), agencyId: str(a.agencyId), count: int(a.count, 1, 20, 1) }, now) };
-    // 앞으로 8일 동안 모자라는 인원을 부서마다 권하는 업체에 한 번에 요청한다
-    case 'outsourceAll': {
-      const placed = outsourceShortAll(s, seoul(now).date, 8, now);
-      if (!placed.length) throw new FlowError('요청할 부족 인원이 없습니다.');
-      return { placed, total: placed.reduce((n, x) => n + x.count, 0) };
-    }
-    case 'outsourceCancel': {
-      const n = cancelOutsource(s, { ...slot(), group: groupOf(a.group), agencyId: str(a.agencyId) });
-      if (!n) throw new FlowError('취소할 요청이 없습니다.');
-      return { cancelled: n };
-    }
     case 'requestGroup': {
       const ids = (Array.isArray(a.personIds) ? a.personIds : []).map((x) => str(x)).filter(Boolean).slice(0, 20);
       const r = requestGroup(s, { ...slot(), group: groupOf(a.group) }, ids, now);
@@ -453,6 +428,9 @@ function runAdmin(s: State, now: number, a: A): unknown {
       if (!done.length) throw new FlowError('보낼 인원수를 입력하세요.');
       return { changed: done.reduce((n, x) => n + x.changed, 0), replaced: done.some((x) => x.replaced) };
     }
+    case 'seenNeed':
+      seenNeed(s, dateOf(a.date), shiftOf(a.shift));
+      return;
     case 'groupNeed': {
       const o = slot();
       const key = `${o.date}|${o.shift}|${grpId(o.factoryId, groupOf(a.group))}`;
@@ -484,14 +462,6 @@ function runAdmin(s: State, now: number, a: A): unknown {
       if (bool(a.on)) set.add(id); else set.delete(id);
       s.settings.hardPosts = [...set];
       return;
-    }
-    case 'agencyToken': {
-      const ag = s.settings.agencies.find((x) => x.id === a.id);
-      if (!ag) throw new FlowError('업체를 확인하세요.');
-      if (!ag.token || bool(a.renew)) {
-        s.settings.agencies = s.settings.agencies.map((x) => (x.id === ag.id ? { ...x, token: (uid('k') + uid('k')).replace(/[^a-z0-9]/gi, '') } : x));
-      }
-      return { token: s.settings.agencies.find((x) => x.id === ag.id)!.token };
     }
     case 'importRoster':
       return importRoster(s, (Array.isArray(a.rows) ? a.rows : []) as A[], bool(a.retireMissing), today);
@@ -550,21 +520,6 @@ function runAdmin(s: State, now: number, a: A): unknown {
     case 'leaveDecide':
       decideLeave(s, str(a.id), bool(a.approve), now);
       return;
-
-    // 아웃소싱(일용직)
-    case 'agencySave':
-      return { id: saveAgency(s, a) };
-    case 'agencyDelete':
-      s.settings.agencies = s.settings.agencies.filter((x) => x.id !== a.id);
-      return;
-    case 'placeOutsource':
-      placeOutsource(s, { factoryId: factoryOf(s, a.factoryId), date: dateOf(a.date), shift: shiftOf(a.shift), postId: str(a.postId), agencyId: str(a.agencyId) }, now);
-      return;
-    case 'fillOutsource': {
-      const filled = fillOutsource(s, { factoryId: factoryOf(s, a.factoryId), date: dateOf(a.date), shift: shiftOf(a.shift), agencyId: str(a.agencyId) }, now);
-      if (!filled) throw new FlowError('채울 빈자리가 없습니다.');
-      return { filled };
-    }
 
     // 필요 인원 · 주 단위 생산계획
     case 'needSet': {

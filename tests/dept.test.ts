@@ -3,13 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, recommendAgency, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, scheduledShift,
 } from '@/lib/engine';
-import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, outsourceGroup, tidyGroups, giveRest } from '@/lib/flows';
+import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
-import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, needView, outsourceView, workerView } from '@/server/views';
+import { alertsView, boardView, deptView, evalView, leavesView, needView, workerView } from '@/server/views';
 import { leaderCan } from '@/server/roles';
 import { md } from '@/lib/labels';
 
@@ -431,139 +431,6 @@ describe('근로자 관리', () => {
   });
 });
 
-describe('아웃소싱: 주간 필요 인력과 업체 확인', () => {
-  it('부서 · 구분에 인원수만 요청하고, 업체에 보낼 문자에 부서별로 적힌다', () => {
-    const s = seedDemo();
-    short(s, 2);
-    const ag = s.settings.agencies[0];
-    expect(adminAction(s, NOW, { type: 'outsourceGroup', ...slot, group: 'W', agencyId: ag.id, count: 2 })).toEqual({ placed: 2 });
-    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'M', need: groupMembers(s, 'f1', D, 'day', 'M').count + 1 });
-    adminAction(s, NOW, { type: 'outsourceGroup', ...slot, group: 'M', agencyId: ag.id, count: 1 });
-    const v = deptView(s, NOW, { date: D, shift: 'day' });
-    const w = v.depts[0].groups.find((g) => g.group === 'W')!;
-    expect(w.diff).toBe(0);
-    expect(w.people.filter((p) => p.out).map((p) => p.name)).toEqual([`${ag.name}-여`, `${ag.name}-여`]);
-    expect(v.depts[0].groups.find((g) => g.group === 'M')!.people.filter((p) => p.out).map((p) => p.name)).toEqual([`${ag.name}-남`]);
-    expect(v.outsourcing).toHaveLength(1);
-    expect(v.outsourcing[0].text).toBe(
-      ['[새한 프라텍] 인원 요청드립니다.', '4/28(월) 주간 08:00~20:00', '1공장 · BOX&운반(남) 1명', '1공장 · 품질검사(여) 2명', '합계 3명'].join('\n'),
-    );
-  });
-
-  it('부서에 요청해 둔 일용직은 라인 배치에서 빈 라인에 들어간다', () => {
-    const s = seedDemo();
-    const ag = s.settings.agencies[0];
-    const m = groupMembers(s, 'f1', D, 'day', 'W');
-    const lines = needs(s, 'f1', D, 'day').filter((r) => r.post.kind === 'line').reduce((n, r) => n + r.need, 0);
-    // 검사원이 라인 수보다 2명 모자라게 결근시킨다
-    for (const p of m.standby.slice(0, m.count - lines + 2)) reportAbsence(s, { personId: p.id, date: D, shift: 'day', kind: 'absent', reportedBy: 'support' }, NOW);
-    outsourceGroup(s, { ...slot, group: 'W', agencyId: ag.id, count: 2 }, NOW);
-    const r = autoAssign(s, 'f1', D, 'day', NOW);
-    expect(r.vacancies).toBe(0);
-    const outs = s.assignments.filter((a) => isOut(a.personId));
-    expect(outs).toHaveLength(2);
-    expect(outs.every((a) => ix(s).post.get(a.postId)!.kind === 'line')).toBe(true);
-    // 한 라인에 일용직만 서 있으면 라인 배치 화면에서 알 수 있다(기존 근무자와 바꿔 분산한다)
-    const b = boardView(s, NOW, slot);
-    expect(b.rows.flatMap((x) => x.assigned).filter((a) => a.out)).toHaveLength(2);
-  });
-
-  it('앞으로 며칠 동안 어느 부서에 남 · 여 몇 명이 모자라는지 미리 보고, 업체가 주소로 들어와 확인한다', () => {
-    const s = seedDemo();
-    const day = addDays(D, 5);
-    const sh = (['day', 'night'] as const).find((x) => groupMembers(s, 'f1', day, x, 'W').count > 0)!;
-    const have = groupMembers(s, 'f1', day, sh, 'W').count;
-    const key = { factoryId: 'f1', date: day, shift: sh };
-    adminAction(s, NOW, { type: 'groupNeed', ...key, group: 'W', need: have + 3 });
-    const row = () => forecast(s, D, 8).find((f) => f.date === day && f.shift === sh && f.factoryId === 'f1' && f.group === 'W')!;
-    expect(row()).toMatchObject({ need: have + 3, have, short: 3, label: '품질검사(여)', out: [] });
-    const ag = s.settings.agencies[0];
-    adminAction(s, NOW, { type: 'outsourceGroup', ...key, group: 'W', agencyId: ag.id, count: 3 });
-    expect(row()).toMatchObject({ short: 0, out: [{ agencyId: ag.id, name: ag.name, count: 3, confirmedAt: null }] });
-
-    // 업체용 주소: 비밀 값이 맞아야 보이고, 인원수만 보인다
-    const { token } = adminAction(s, NOW, { type: 'agencyToken', id: ag.id }) as { token: string };
-    expect(token.length).toBeGreaterThanOrEqual(16);
-    expect((adminAction(s, NOW, { type: 'agencyToken', id: ag.id }) as { token: string }).token).toBe(token); // 다시 눌러도 같은 주소
-    expect(agencyView(s, NOW, 'x'.repeat(20))).toBeNull();
-    expect(agencyView(s, NOW, '')).toBeNull();
-    const v = agencyView(s, NOW, token)!;
-    expect(v).toMatchObject({ agency: ag.name, company: '새한 프라텍' });
-    expect(v.rows).toEqual([expect.objectContaining({ date: day, shift: sh, factory: '1공장', male: 0, female: 3, confirmedAt: null })]);
-    expect(JSON.stringify(v)).not.toContain(s.people[0].name);
-    // 업체가 확인하면 관리자 화면에 표시된다
-    s.settings.agencyConfirm = { [`${ag.id}|${day}|${sh}|f1`]: '2025-04-28T01:00:00.000Z' };
-    expect(row().out[0].confirmedAt).toBe('2025-04-28T01:00:00.000Z');
-    expect(agencyView(s, NOW, token)!.rows[0].confirmedAt).toBe('2025-04-28T01:00:00.000Z');
-  });
-});
-
-describe('아웃소싱: 쉽게 요청하기', () => {
-  it('부서 · 구분마다 근무자가 가장 많이 속한 업체를 권하고, 전에 요청했다면 그 업체를 권한다', () => {
-    const s = seedDemo();
-    const [a1, a2] = s.settings.agencies;
-    expect(recommendAgency(s, 'f1', 'W')).toBe(a1.id); // 소속이 같은 업체가 없으면 맨 앞 업체
-    const w = s.people.filter((p) => p.active && p.factoryId === 'f1' && groupOfPerson(p) === 'W');
-    w.forEach((p, i) => { p.affiliation = i % 3 ? a2.name : a1.name; });
-    expect(recommendAgency(s, 'f1', 'W')).toBe(a2.id);
-    expect(recommendAgency(s, 'f1', 'M')).toBe(a2.id); // 그 구분에 없으면 그 부서에서 가장 많은 업체
-    outsourceGroup(s, { ...slot, group: 'W', agencyId: a1.id, count: 1 }, NOW);
-    expect(recommendAgency(s, 'f1', 'W')).toBe(a1.id); // 가장 최근에 요청한 업체
-    expect(recommendAgency(s, 'f1', 'M')).toBe(a2.id); // 남 · 여는 따로 본다
-    s.settings.agencies = [];
-    expect(recommendAgency(s, 'f1', 'W')).toBeNull();
-  });
-
-  it('모자라는 인원을 한 번에 요청하고, 업체별 문자를 만들고, 요청을 취소할 수 있다', () => {
-    const s = seedDemo();
-    const ag = s.settings.agencies[0];
-    const day = addDays(D, 2);
-    const sh = (['day', 'night'] as const).find((x) => groupMembers(s, 'f1', day, x, 'W').count > 0)!;
-    const key = { factoryId: 'f1', date: day, shift: sh };
-    // 모자라는 곳이 없게 맞춰 둔 뒤 한 곳만 3명 모자라게 한다
-    for (const f of forecast(s, D, 8, NOW)) adminAction(s, NOW, { type: 'groupNeed', factoryId: f.factoryId, date: f.date, shift: f.shift, group: f.group, need: f.have });
-    expect(() => adminAction(s, NOW, { type: 'outsourceAll' })).toThrow('요청할 부족 인원이 없습니다');
-    adminAction(s, NOW, { type: 'groupNeed', ...key, group: 'W', need: groupMembers(s, 'f1', day, sh, 'W').count + 3 });
-    const row = () => forecast(s, D, 8, NOW).find((f) => f.date === day && f.shift === sh && f.factoryId === 'f1' && f.group === 'W')!;
-    expect(row()).toMatchObject({ short: 3, agencyId: ag.id, agencyName: ag.name, started: false });
-
-    expect(adminAction(s, NOW, { type: 'outsourceAll' })).toEqual({ placed: [{ agencyId: ag.id, name: ag.name, count: 3 }], total: 3 });
-    expect(row()).toMatchObject({ short: 0, out: [{ agencyId: ag.id, count: 3, confirmedAt: null }] });
-    const v = outsourceView(s, NOW, {});
-    expect(v.messages).toHaveLength(1);
-    expect(v.messages[0]).toMatchObject({ agencyId: ag.id, total: 3, waiting: 3 });
-    expect(v.messages[0].text.split('\n')).toEqual([
-      '[새한 프라텍] 인원 요청드립니다.',
-      expect.stringMatching(new RegExp(`^${md(day)}\\(.\\) ${sh === 'day' ? '주간 08:00~20:00' : '야간 20:00~08:00'} · 1공장 · 여 3명$`)),
-      '합계 3명',
-    ]);
-
-    // 업체가 확인한 뒤 인원이 바뀌면 다시 「확인 전」이 된다
-    s.settings.agencyConfirm = { [`${ag.id}|${day}|${sh}|f1`]: '2025-04-28T01:00:00.000Z' };
-    expect(outsourceView(s, NOW, {}).messages[0].waiting).toBe(0);
-    adminAction(s, NOW, { type: 'outsourceGroup', ...key, group: 'W', agencyId: ag.id, count: 1 });
-    expect(row().out[0]).toMatchObject({ count: 4, confirmedAt: null });
-
-    expect(adminAction(s, NOW, { type: 'outsourceCancel', ...key, group: 'W', agencyId: ag.id })).toEqual({ cancelled: 4 });
-    expect(row()).toMatchObject({ short: 3, out: [] });
-    expect(outsourceView(s, NOW, {}).messages).toEqual([]);
-    expect(() => adminAction(s, NOW, { type: 'outsourceCancel', ...key, group: 'W', agencyId: ag.id })).toThrow('취소할 요청이 없습니다');
-  });
-
-  it('이미 시작한 교대는 한 번에 요청에서 빼고, 반장 계정은 한 번에 요청 · 취소를 못 한다', () => {
-    const s = seedDemo();
-    for (const f of forecast(s, D, 8, NOW)) adminAction(s, NOW, { type: 'groupNeed', factoryId: f.factoryId, date: f.date, shift: f.shift, group: f.group, need: f.have });
-    const late = seoulMs(D, '09:00'); // 오늘 주간은 08:00 에 시작했다
-    const sh = groupMembers(s, 'f1', D, 'day', 'W').count > 0 ? 'day' : 'night';
-    adminAction(s, late, { type: 'groupNeed', factoryId: 'f1', date: D, shift: 'day', group: 'W', need: groupMembers(s, 'f1', D, 'day', 'W').count + 2 });
-    expect(forecast(s, D, 8, late).find((f) => f.date === D && f.shift === 'day' && f.group === 'W')).toMatchObject({ short: 2, started: true });
-    expect(() => adminAction(s, late, { type: 'outsourceAll' })).toThrow('요청할 부족 인원이 없습니다');
-    void sh;
-    expect(leaderCan({ type: 'outsourceAll' })).toBe(false);
-    expect(leaderCan({ type: 'outsourceCancel' })).toBe(false);
-  });
-});
-
 describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는다', () => {
   const need = (s: State, factoryId: string, group: 'M' | 'W', n: number) =>
     adminAction(s, NOW, { type: 'groupNeed', factoryId, date: D, shift: 'day', group, need: n });
@@ -774,7 +641,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     const w0 = cell(s, 0, 'W').need, m0 = cell(s, 0, 'M').need;
     const f0 = groupNeed(s, 'f1', D, 'day', 'F');
     const night0 = groupNeed(s, 'f1', D, 'night', 'W');
-    expect(sentOf(s)).toMatchObject({ factory: '1공장', at: null, change: '' });
+    expect(sentOf(s)).toMatchObject({ factory: '1공장', at: null, fresh: false });
     const r = send(s, { day: { M: m0 + 1, W: w0 - 2, F: f0 + 5 }, night: { W: night0 } });
     expect(r).toEqual({ changed: 2, replaced: false });
     expect([cell(s, 0, 'M').need, cell(s, 0, 'W').need]).toEqual([m0 + 1, w0 - 2]);
@@ -783,13 +650,20 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     // 다른 부서 · 다른 교대는 그대로다
     expect(groupNeed(s, 'f1', D, 'night', 'W')).toBe(night0);
     expect(sentOf(s, 1).at).toBeNull();
-    // 관리자 화면에 보낸 시각과 바뀐 내용이 나온다
+    // 관리자 화면에는 보낸 시각과 「새로 왔다」는 표시만 나온다(과정은 적지 않는다)
     const sent = sentOf(s);
     expect(sent.at).toBeTruthy();
-    expect(sent.change).toContain(`품질검사 ${w0}→${w0 - 2}명`);
-    expect(sent.change).toContain(`BOX&운반 ${m0}→${m0 + 1}명`);
-    expect(sent.change).not.toContain('다시 자동 배치'); // 아직 배치 전이다
-    expect(s.messages.at(-1)!.body).toContain('1공장');
+    expect(sent.fresh).toBe(true);
+    expect(Object.keys(sent).sort()).toEqual(['at', 'factory', 'factoryId', 'fresh']);
+    expect([cell(s, 0, 'M').fresh, cell(s, 0, 'W').fresh]).toEqual([true, true]);
+    expect(cell(s, 1, 'W').fresh).toBe(false); // 다른 부서는 그대로
+    expect(s.messages.some((m) => /^1공장 \S+ 주간 반장이 필요 인원을 보냈습니다\.$/.test(m.body))).toBe(true);
+    // 관리자가 표시를 누르면 없어지고, 수는 그대로다
+    expect(leaderCan({ type: 'seenNeed', date: D, shift: 'day' })).toBe(false);
+    adminAction(s, NOW, { type: 'seenNeed', date: D, shift: 'day' });
+    expect(sentOf(s)).toMatchObject({ fresh: false });
+    expect(sentOf(s).at).toBe(sent.at);
+    expect([cell(s, 0, 'M').fresh, cell(s, 0, 'W').fresh, cell(s, 0, 'W').need]).toEqual([false, false, w0 - 2]);
     // 입력 창에도 보낸 값과 보낸 시각이 나온다
     const day = form(s).shifts[0], night = form(s).shifts[1];
     expect(day.sentAt).toBeTruthy();
@@ -800,21 +674,22 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(cell(s, 0, 'W').diff).toBe(cell(s, 0, 'W').count - (w0 - 2));
   });
 
-  it('같은 수를 다시 보내면 바뀐 내용은 그대로 두고 보낸 시각만 새로 적는다', () => {
+  it('같은 수를 다시 보내면 보낸 시각만 새로 적고, 이미 본 표시는 다시 뜨지 않는다', () => {
     const s = seedRaw();
     const w0 = cell(s, 0, 'W').need;
     send(s, { day: { W: w0 - 1 } });
+    adminAction(s, NOW, { type: 'seenNeed', date: D, shift: 'day' });
     const first = sentOf(s);
     const msgs = s.messages.length;
     const r = adminAction(s, NOW + 5 * MIN, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: w0 - 1 } } }) as { changed: number };
     expect(r.changed).toBe(0);
-    expect(sentOf(s).change).toBe(first.change);
-    expect(sentOf(s).changedAt).toBe(first.changedAt);
+    expect(sentOf(s).fresh).toBe(false);
+    expect(cell(s, 0, 'W').fresh).toBe(false);
     expect(sentOf(s).at).not.toBe(first.at);
     expect(s.messages.length).toBe(msgs); // 바뀐 것이 없으면 알림도 없다
   });
 
-  it('관리자가 이미 배치한 뒤에 수가 바뀌면 다시 자동 배치하고, 바뀐 내용을 관리자가 볼 수 있다', () => {
+  it('관리자가 이미 배치한 뒤에 수가 바뀌면 다시 자동 배치하고, 바뀐 수에 표시가 붙는다', () => {
     const s = seedRaw();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     // 1공장 품질검사를 2명 줄여 보내고, 2공장 품질검사는 관리자가 2명 늘려 둔 상태
@@ -828,16 +703,17 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(cell(s, 0, 'W').diff).toBe(0);
     const moved = cell(s, 1, 'W').people.filter((p) => p.tag === 'support');
     expect(moved).toHaveLength(2);
-    const change = sentOf(s).change;
-    expect(change).toContain('다시 자동 배치함');
-    expect(change).toContain('지원 보냄');
-    for (const p of moved) expect(change).toContain(`${p.name}(2공장 품질검사)`);
+    expect(sentOf(s).fresh).toBe(true);
+    expect([cell(s, 0, 'W').fresh, cell(s, 0, 'M').fresh]).toEqual([true, false]); // 바뀐 구분에만
+    expect(s.messages.at(-1)!.body).not.toContain(moved[0].name); // 알림에 과정(누가 어디로)을 적지 않는다
+    adminAction(s, NOW, { type: 'seenNeed', date: D, shift: 'day' });
     // 다시 늘려 보내면 보냈던 지원이 돌아온다
     const back = send(s, { day: { W: have } });
     expect(back.replaced).toBe(true);
     expect(cell(s, 0, 'W').count).toBe(have);
-    expect(sentOf(s).change).toContain('지원 되돌림');
-    expect(sentOf(s).change).toContain('아직 2명 부족');
+    expect(cell(s, 1, 'W').diff).toBe(-2);
+    expect(cell(s, 0, 'W').fresh).toBe(true); // 다시 바뀌면 표시도 다시 붙는다
+    expect(s.messages.at(-1)!.body).toContain('반장이 필요 인원을 바꿨습니다');
   });
 
   it('지난 날짜와 빈 값은 받지 않는다', () => {
@@ -952,19 +828,6 @@ describe('반장 라인 배치: 관리자가 준 명단 안에서 손으로', ()
     adminAction(s, NOW, { type: 'offLine', assignmentId: s.assignments.find((a) => a.personId === off)!.id });
     expect(s.assignments.find((a) => a.personId === off)).toMatchObject({ postId: W, source: 'sub' });
     expect(board(s).roster.find((p) => p.personId === off)).toMatchObject({ tag: 'sub' });
-  });
-
-  it('관리자가 요청한 아웃소싱 인원도 라인에 세우고 뺄 수 있다(요청은 지워지지 않는다)', () => {
-    const s = seedDemo();
-    outsourceGroup(s, { ...slot, group: 'W', agencyId: s.settings.agencies[0].id, count: 2 }, NOW);
-    const outs = board(s).roster.filter((p) => p.out);
-    expect(outs).toHaveLength(2);
-    adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: outs[0].personId });
-    expect(line(s, 'f1-L1').assigned[0]).toMatchObject({ out: true, personId: outs[0].personId });
-    expect(board(s).roster.filter((p) => p.out)).toHaveLength(1);
-    adminAction(s, NOW, { type: 'offLine', assignmentId: line(s, 'f1-L1').assigned[0].id });
-    expect(board(s).roster.filter((p) => p.out)).toHaveLength(2);
-    expect(groupMembers(s, 'f1', D, 'day', 'W').assigned.filter((a) => a.source === 'out')).toHaveLength(2);
   });
 
   it('라인에서 빠진 사람의 자리는 반장이 명단에서 채우면 닫힌다', () => {

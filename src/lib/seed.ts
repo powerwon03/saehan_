@@ -207,13 +207,9 @@ function seedPeople(s: State): Person[] {
   return people;
 }
 
-/** 체험용 가상 아웃소싱 업체 */
-const DEMO_AGENCIES = [{ id: 'agdemo1', name: '가람인력', phone: '' }, { id: 'agdemo2', name: '한빛인력', phone: '' }];
-
 export function seedDemo(today = '2025-01-02'): State {
   const s = seedStructure(emptyState(), today);
   s.people = seedPeople(s);
-  s.settings.agencies = DEMO_AGENCIES.map((a) => ({ ...a }));
   return s;
 }
 
@@ -235,7 +231,7 @@ const V_MN = ['바트에르덴', '간볼드', '뭉흐바트', '오윤치멕', '�
  * 실제 회사 데이터에서 체험용 데이터를 만든다. 공장·라인·제품·표준 인원·기준 계획과
  * 사람 수·조·역할·근무 이력은 그대로 두고, 이름·사번·전화번호만 가상으로 바꾼다.
  * 체험 회사는 비밀번호 없이 들어가므로 실제 이름을 보여 주지 않기 위해서다.
- * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어) · 아웃소싱 업체 이름은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
+ * 실제 회사 설정의 demoRealNames 가 켜져 있으면 이름(과 화면 언어)은 실제 그대로 두고, 사번·전화번호만 가상으로 바꾼다.
  * 사번 자리에 직무코드(예: PET1-AW3 — 교대 근무표의 자리 이름, 개인 정보가 아니다)가 적혀 있으면 그대로 둔다.
  */
 export function virtualize(real: State): State {
@@ -246,16 +242,9 @@ export function virtualize(real: State): State {
   s.products = copy(real.products);
   s.standards = copy(real.standards);
   s.plan = copy(real.plan);
-  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, avail: {}, agencyConfirm: {}, deptDone: {} };
+  s.settings = { ...copy(real.settings), clockOffsetMin: 0, planWeeks: {}, needOverrides: {}, sentNeed: {}, avail: {}, agencies: [], agencyConfirm: {}, deptDone: {} };
   const realNames = !!real.settings.demoRealNames;
   delete s.settings.demoRealNames;
-  // 아웃소싱 업체도 가상 이름으로 바꾼다(실제 이름을 쓰기로 했으면 이름은 그대로). 전화번호와 업체용 주소는 옮기지 않는다.
-  // 실제 회사에 없으면 눌러 볼 수 있게 두 곳을 넣는다.
-  const realAgencies = real.settings.agencies ?? [];
-  s.settings.agencies = (realAgencies.length ? realAgencies : DEMO_AGENCIES).map((a, i) => ({
-    id: a.id, name: realNames && realAgencies.length ? a.name : DEMO_AGENCIES[i]?.name ?? `가상인력${i + 1}`, phone: '',
-  }));
-
   const used = new Set<string>();
   const people = real.people.filter((p) => p.active)
     .sort((a, b) => a.factoryId.localeCompare(b.factoryId) || a.crew.localeCompare(b.crew) || a.id.localeCompare(b.id));

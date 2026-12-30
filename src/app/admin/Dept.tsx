@@ -3,7 +3,7 @@
 // 반장이 보낸 인원수에 맞춰, 관리자가 사람을 부서 · 구분(남 BOX&운반 / 여 품질검사)에 넣는다.
 // 반장 · OP 는 변동이 없어 이 화면에 없다. 누가 어느 라인에 설지는 시스템에서 정하지 않는다.
 //  · 교대마다 「자동 배치」를 눌러야 사람이 부서별로 들어간다(누르기 전에는 비어 있다)
-//  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치) → 그래도 없으면 아웃소싱 업체에 인원수 요청
+//  · 인원이 모자라면: 쉬는 사람 추천(전화 · 요청 · 배치)
 //  · 인원이 남으면: 모자라는 다른 부서로 옮기거나, 이번 달에 많이 일한 사람부터 휴무 부여
 //  · 자동 배치 뒤 고치기: 이름을 누르면 바꿀 수 있는 다른 사람이 뜬다(고르면 그 사람으로 바뀐다). 옮기기 · 빼기 · 결근 등록도 같은 창에서
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -82,6 +82,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
   const { need, present, short, spare } = d.summary;
+  const seen = () => act({ type: 'seenNeed', date: d.date, shift: d.shift });
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
   /** 배치표를 글로 만든다(실제 양식과 같은 순서: 부서 → 남 BOX&운반 / 여 품질검사) */
@@ -167,7 +168,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
           : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다.'}
       </p>
 
-      {/* 반장이 보낸 필요 인원: 언제 보냈는지, 마지막으로 무엇이 바뀌었는지 */}
+      {/* 반장이 보낸 필요 인원: 언제 보냈는지. 새로 온 수는 NEW 로만 표시하고, 누르면 표시가 없어진다 */}
       {d.sent.some((x: Any) => x.at) ? (
         <div className="card sent-need">
           <strong>반장이 보낸 필요 인원</strong>
@@ -177,7 +178,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
               {x.at ? (
                 <span>
                   <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span>
-                  {x.change && <span className="sent-change">{sentWhen(x.changedAt)} 바뀜 · {x.change}</span>}
+                  {x.fresh && <button className="new-tag" title="눌러서 확인" onClick={seen}>NEW</button>}
                 </span>
               ) : <span className="muted">아직 안 보냄</span>}
             </div>
@@ -220,7 +221,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                 </td>
                 <td className="c-need">{d.placed ? g.count : <span className="muted">-</span>}</td>
                 <td className="c-need">
-                  <span className="need-step" title={g.overridden ? `이 교대에만 정한 값입니다(${g.quota ? '정원' : '라인 기준 합계'} ${g.base}명)`
+                  <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.overridden ? `이 교대에만 정한 값입니다(${g.quota ? '정원' : '라인 기준 합계'} ${g.base}명)`
                     : g.quota ? '정원입니다(관리 → 제품 · 라인에서 바꿉니다). 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.' : '라인별 필요 인원의 합계입니다. 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.'}>
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 줄이기`} disabled={g.need <= 0}
                       onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: g.need - 1 })}>−</button>
@@ -228,6 +229,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 늘리기`}
                       onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: g.need + 1 })}>+</button>
                   </span>
+                  {g.fresh && <button className="new-tag" title="반장이 새로 보낸 수입니다. 눌러서 확인" onClick={seen}>NEW</button>}
                 </td>
                 <td>
                   {!d.placed ? <span className="badge">배치 전</span> : g.diff < 0 ? (
@@ -247,25 +249,6 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
           </tbody>
         </table>
       ))}
-
-      {d.outsourcing.length > 0 && (
-        <div style={{ marginTop: 16 }}>
-          <h2 style={{ fontSize: 17, marginBottom: 8 }}>아웃소싱 인원 요청 <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>업체에 문자로 보낼 내용</span></h2>
-          {d.outsourcing.map((o: Any) => (
-            <div key={o.agencyId} className="card out-card">
-              <div className="abs-head">
-                <strong>{o.name}</strong>
-                <span className="muted">합계 {o.total}명</span>
-                <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                  <button className="btn btn-sm btn-primary" onClick={async () => say((await copyText(o.text)) ? '문자 내용을 복사했습니다.' : '복사하지 못했습니다.')}>문자 내용 복사</button>
-                  {o.phone && <a className="btn btn-sm" href={`sms:${o.phone}?body=${encodeURIComponent(o.text)}`}>문자 보내기</a>}
-                </span>
-              </div>
-              <pre className="out-text">{o.text}</pre>
-            </div>
-          ))}
-        </div>
-      )}
 
       {dlg?.kind === 'person' && <PersonDialog d={d} dlg={dlg} act={act} say={say} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'fill' && <FillDialog d={d} dlg={dlg} act={act} say={say} minsLeft={minsLeft} onClose={() => setDlg(null)} />}
@@ -319,7 +302,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
           {p.company && ` · ${p.company}`}{p.crew && ` · ${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`}{p.tag && ` · ${TAG[p.tag]}`}{p.line && ` · 라인 ${p.line}`}
         </p>
         {p.out ? (
-          <p className="muted" style={{ fontSize: 14, margin: '0 0 8px' }}>아웃소싱 업체에 요청한 인원입니다. 필요 없어지면 빼 주세요(업체에도 알려야 합니다).</p>
+          <p className="muted" style={{ fontSize: 14, margin: '0 0 8px' }}>예전에 외부 인원으로 넣어 둔 자리입니다. 필요 없으면 빼 주세요.</p>
         ) : (
           <>
             <div className="dlg-label">다른 사람으로 바꾸기</div>
@@ -369,7 +352,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
         )}
         {p.assignmentId && p.out && (
           <div style={{ display: 'flex', marginTop: 16 }}>
-            <button className="btn danger-text" onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>요청 취소 (빼기)</button>
+            <button className="btn danger-text" onClick={() => run({ type: 'unassign', assignmentId: p.assignmentId })}>빼기</button>
           </div>
         )}
       </div>
@@ -377,13 +360,12 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
   );
 }
 
-/** 인원이 모자랄 때: ① 쉬는 사람(출근 가능 표시 → 이번 달 근무일수 적은 순) ② 아웃소싱 업체 */
+/** 인원이 모자랄 때: 쉬는 사람(출근 가능 표시 → 이번 달 근무일수 적은 순)에게 요청한다 */
 function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any; act: TabProps['act']; say: TabProps['say']; minsLeft: (e: string) => number; onClose: () => void }) {
   const { dep, g } = dlg;
   const [recs, setRecs] = useState<Any[] | null>(null);
   const [all, setAll] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
-  const [count, setCount] = useState(Math.max(1, -g.diff));
   const slot = { factoryId: dep.factoryId, date: d.date, shift: d.shift, group: g.group };
 
   useEffect(() => {
@@ -403,7 +385,7 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
         <h3 style={{ marginBottom: 4 }}>{dep.name} · {g.gender && `${g.gender} `}{g.label} <span className="badge badge-danger">{-g.diff}명 부족</span></h3>
         <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>{md(d.date)} {d.shift === 'day' ? '주간' : '야간'} · 필요 {g.need}명 / 지금 {g.count}명</p>
 
-        <div className="dlg-label">① 쉬는 사람에게 먼저 연락</div>
+        <div className="dlg-label">쉬는 사람에게 연락</div>
         <div className="muted rec-rule">「출근 가능」을 눌러 둔 사람 → 같은 부서 → 이번 달 근무일수가 적은 순서입니다.</div>
         {recs === null ? <div className="muted rec-empty">불러오는 중…</div> : !recs.length ? <div className="muted rec-empty">추천할 사람이 없습니다.</div> : (
           <div className="recs">
@@ -443,20 +425,6 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
           </div>
         )}
 
-        <div className="dlg-label" style={{ marginTop: 16 }}>② 그래도 없으면 아웃소싱 업체에 요청</div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="need-step big">
-            <button aria-label="요청 인원 줄이기" disabled={count <= 1} onClick={() => setCount(count - 1)}>−</button>
-            <span>{count}명</span>
-            <button aria-label="요청 인원 늘리기" disabled={count >= 20} onClick={() => setCount(count + 1)}>+</button>
-          </span>
-          {d.agencies.map((ag: Any) => (
-            <button key={ag.id} className={`btn btn-sm${ag.id === g.agencyId ? ' btn-primary' : ''}`} onClick={async () => {
-              if (await act({ type: 'outsourceGroup', ...slot, agencyId: ag.id, count }, `${ag.name}에 ${count}명을 요청하는 것으로 적었습니다. 아래 문자 내용을 업체에 보내세요.`)) onClose();
-            }}>{ag.name}{g.gender ? `-${g.gender}` : ''}</button>
-          ))}
-          {!d.agencies.length && <span className="muted" style={{ fontSize: 13 }}>「아웃소싱」 메뉴에서 업체를 먼저 등록하세요.</span>}
-        </div>
       </div>
     </div>
   );

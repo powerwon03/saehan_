@@ -1,5 +1,5 @@
 'use client';
-// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 휴무 승인 · 근로자 관리 · 아웃소싱
+// 관리자 화면(PC). 위쪽 메뉴는 매일 쓰는 것만: 배치 · 휴무 승인 · 근로자 관리
 // 순서: 반장이 「인원수」에서 생산 배대를 보고 필요한 인원수를 보낸다 → 관리자(지원팀)가 「배치」에서 그 수에 맞춰 사람을 정한다.
 // 그래서 계정에 따라 메뉴가 다르다: 반장(leader)에게는 「인원수」만 있고, 관리자(admin)에게는 그 메뉴가 없다.
 // 서버도 같은 기준으로 막는다(src/server/roles.ts).
@@ -12,7 +12,6 @@ import Need from './Need';
 import Dept from './Dept';
 import Leaves from './Leaves';
 import People from './People';
-import Outsource from './Outsource';
 import Excel from './Excel';
 import Master from './Master';
 
@@ -27,7 +26,7 @@ export interface TabProps {
 }
 
 const TABS: [string, string][] = [
-  ['dept', '배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'], ['outsource', '아웃소싱'],
+  ['dept', '배치'], ['leaves', '휴무 승인'], ['people', '근로자 관리'],
 ];
 /** 반장 계정의 메뉴 */
 const LEADER_TABS: [string, string][] = [['need', '인원수']];
@@ -140,7 +139,6 @@ export default function Admin() {
         {!leader && tab === 'dept' && <Dept {...props} onPending={setPending} />}
         {!leader && tab === 'leaves' && <Leaves {...props} />}
         {!leader && tab === 'people' && <People {...props} />}
-        {!leader && tab === 'outsource' && <Outsource {...props} />}
         {!leader && manage && (
           <div className="toolbar">
             <strong style={{ fontSize: 17, color: 'var(--navy)' }}>관리</strong>
