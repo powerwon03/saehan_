@@ -240,6 +240,14 @@ describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서�
     expect(u[2]).toMatchObject({ name: names[2], next: true, lastRest: null });
     expect(u.filter((p) => p.last).length).toBe(1);
     expect(order()[0]).toBe(names[2]);
+    // 근태 평가 표에서 한눈에 보인다: 같은 조 · 구분끼리 이름 순서로 붙어 있고, 순번 · 지난번 · 다음 · 대체 먼저가 함께 온다
+    const ev = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && r.group === 'W');
+    expect(ev.map((r) => r.name)).toEqual(names);
+    expect(ev.map((r) => r.turn!.no)).toEqual(names.map((_, i) => i + 1));
+    expect(ev[1].turn).toMatchObject({ last: true, next: false, lastRest: D, owed: 1 });
+    expect(ev[2].turn).toMatchObject({ last: false, next: true, lastRest: null, owed: 0 });
+    // 반장 · OP 는 순번이 없다
+    expect(evalView(s, NOW, {}).rows.filter((r) => r.group === 'F').every((r) => r.turn === null)).toBe(true);
     // 다른 조 · 다른 구분의 순번은 그대로다
     expect(restView(s, NOW).units.find((x) => x.factoryId === 'f1' && x.crew === 'B' && x.group === 'W')!.people.every((p) => !p.last)).toBe(true);
     // 마지막 사람까지 쉬었으면 처음으로 돌아온다

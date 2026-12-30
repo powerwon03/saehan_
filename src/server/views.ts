@@ -398,7 +398,7 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
   };
 }
 
-// ───────────── 관리자: 휴무 순번 ─────────────
+// ───────────── 관리자: 휴무 순번(근태 평가 표에 함께 보여 준다) ─────────────
 
 /**
  * 인원이 남는 날 누가 쉴 차례인지: 부서 · 조 · 구분별로 이름 순서대로 세우고,
@@ -437,6 +437,9 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   const days = daysInMonth(month).filter((d) => d <= today);
   const absIn = s.absences.filter((a) => monthOf(a.date) === month && a.personId);
   const reqIn = s.requests.map((r) => ({ r, ab: s.absences.find((a) => a.id === r.absenceId) })).filter((x) => x.ab && monthOf(x.ab.date) === month);
+  // 휴무 순번(지금 기준): 같은 부서 · 조 · 구분 안에서 이름 순서. 지난번에 누구까지 쉬었는지와 다음 차례
+  const turn = new Map(restView(s, now).units.flatMap((u) => u.people.map((x, i) => [x.id, { no: i + 1, last: x.last, next: x.next, lastRest: x.lastRest, owed: x.owed }] as const)));
+  const groupOrder: Record<string, number> = { M: 0, W: 1, F: 2 };
   const rows = s.people.filter((p) => p.active).map((p) => {
     let scheduled = 0, worked = 0, extra = 0;
     for (const d of days) {
@@ -461,13 +464,18 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     const missed = n('absent') + n('sick') + leaveOther;
     return {
       id: p.id, empNo: p.empNo, name: p.name, company: p.affiliation, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, role: p.role,
+      // 구분(남 BOX&운반 · 여 품질검사 · 반장/OP)과 휴무 순번. 반장 · OP 는 순번이 없다(null)
+      group: groupOfPerson(p), groupLabel: GROUP_LABEL[groupOfPerson(p)], turn: turn.get(p.id) ?? null,
       scheduled, worked, extra, absent: n('absent'), sick: n('sick'), early: n('early'), late: n('late'), leave: leaveOther, excused, rest,
       asked: accepted + refused + silent, accepted, refused, silent,
       // 출근율: 사유가 인정되는 휴무와 회사가 준 휴무를 뺀 예정 근무일 중 실제로 나온 비율
       rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
     };
   });
-  rows.sort((a, b) => a.factory.localeCompare(b.factory, 'ko') || a.crew.localeCompare(b.crew) || a.name.localeCompare(b.name, 'ko'));
+  // 부서 → 조 → 구분 → 이름 순서: 같은 순번끼리 이름 순서대로 붙어 있어 누가 다음 차례인지 한눈에 보인다
+  const fOrder = new Map(s.factories.map((f, i) => [f.name, i]));
+  rows.sort((a, b) => (fOrder.get(a.factory) ?? 99) - (fOrder.get(b.factory) ?? 99) || a.crew.localeCompare(b.crew)
+    || groupOrder[a.group] - groupOrder[b.group] || a.name.localeCompare(b.name, 'ko'));
   return { month, today, thisMonth: monthOf(today), rows };
 }
 

@@ -440,18 +440,10 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 /* 명단: 고르는 칸이 셋이라 칸 사이를 조금 좁혀 한 줄에 다 들어오게 한다 */
 table.grid.people-grid th,table.grid.people-grid td{padding-left:8px;padding-right:8px}
 .code-in:focus{outline:2px solid var(--navy-2);outline-offset:0}
-/* 근로자 관리 → 휴무 순번 */
+/* 근태 평가 표 안의 휴무 순번 */
 .rest-key{display:inline-flex;gap:5px;align-items:center;margin-left:14px;white-space:nowrap}
-.rest-units{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
-.rest-unit{padding:14px 16px}
-.rest-head{display:flex;gap:6px;align-items:center;margin-bottom:8px;font-size:15px}
-.rest-head .muted{margin-left:auto;font-size:13px}
-.rest-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.rest-list li{display:flex;gap:8px;align-items:center;padding:5px 8px;border-radius:8px;font-size:14px}
-.rest-list li.last{background:#eef1f7}
-.rest-list li.next{background:var(--ok-bg);font-weight:700}
-.rest-list li.hit{box-shadow:0 0 0 2px var(--navy-2) inset}
-.rest-no{flex:0 0 22px;color:var(--text-2);font-size:12px;text-align:right}
-.rest-name{flex:0 1 auto}
-.rest-date{font-size:12px}
+.turn-cell{display:inline-flex;gap:6px;align-items:center}
+.rest-no{flex:0 0 18px;color:var(--text-2);font-size:12px;text-align:right}
+table.grid.eval tr.turn-next td{background:var(--ok-bg)}
+table.grid.eval tr.turn-last td{background:#eef1f7}
 .badge.rest-last{background:#dfe4ef;color:var(--navy)}

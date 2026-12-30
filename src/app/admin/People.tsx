@@ -6,14 +6,13 @@ import { get, type Any } from '../client';
 import type { TabProps } from './page';
 import { CREW_SHORT, LINE_ROLE, ROLES } from '@/lib/labels';
 import Eval from './Eval';
-import RestOrder from './RestOrder';
 
 const CREWS = ['A', 'B', 'C', 'DAY'] as const;
 const CREW_NAME: Record<string, string> = { A: 'A조', B: 'B조', C: 'C조', DAY: '주간 고정' };
 
 export default function People({ act, refresh, say, go }: TabProps) {
   const [d, setD] = useState<Any>(null);
-  const [view, setView] = useState<'list' | 'eval' | 'rest'>('list');
+  const [view, setView] = useState<'list' | 'eval'>('list');
   const [status, setStatus] = useState<'active' | 'left' | 'all'>('active');
   const [factory, setFactory] = useState('');
   const [find, setFind] = useState('');
@@ -46,7 +45,6 @@ export default function People({ act, refresh, say, go }: TabProps) {
       <div className="subtabs" role="tablist" aria-label="근로자 관리">
         <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>명단</button>
         <button role="tab" aria-selected={view === 'eval'} className={view === 'eval' ? 'on' : ''} onClick={() => setView('eval')}>근태 평가</button>
-        <button role="tab" aria-selected={view === 'rest'} className={view === 'rest' ? 'on' : ''} onClick={() => setView('rest')}>휴무 순번</button>
         {view === 'list' && (
           <span className="side">
             <span className="muted">재직 {active}명 · 퇴사 {d.people.length - active}명</span>
@@ -77,9 +75,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
         </div>
       )}
 
-      {view === 'rest' ? (
-        <RestOrder refresh={refresh} say={say} factory={factory} find={find} />
-      ) : view === 'eval' ? (
+      {view === 'eval' ? (
         <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
       ) : (
         <div className="table-scroll">
