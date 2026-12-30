@@ -624,6 +624,24 @@ export function recommend(s: State, slot: Slot): Candidate[] {
   return out;
 }
 
+/**
+ * 직무코드가 말해 주는 것: 「PET1-AW3」 = 부서 PET1 · A조 · W(여자, 품질검사) · 3번. M 은 남자(BOX&운반 쪽).
+ * 부서는 같은 앞머리(PET1)를 쓰는 다른 재직자들이 가장 많이 있는 부서로 안다. 모양이 다르면 null.
+ */
+export function placeOfCode(s: State, code: string, exceptId?: string): { factoryId: string | null; crew: 'A' | 'B' | 'C'; gender: 'M' | 'F' } | null {
+  const m = code.trim().match(/^(.+)-([ABC])([MW])\d+$/i);
+  if (!m) return null;
+  const head = `${m[1].toLowerCase()}-`;
+  const votes = new Map<string, number>();
+  for (const p of s.people) {
+    if (p.id === exceptId || !p.active || !/^.+-[ABC][MW]\d+$/i.test(p.empNo) || !p.empNo.toLowerCase().startsWith(head)) continue;
+    if (p.empNo.toLowerCase().lastIndexOf('-') !== head.length - 1) continue;
+    votes.set(p.factoryId, (votes.get(p.factoryId) ?? 0) + 1);
+  }
+  const factoryId = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return { factoryId, crew: m[2].toUpperCase() as 'A' | 'B' | 'C', gender: m[3].toUpperCase() === 'M' ? 'M' : 'F' };
+}
+
 // ───────────────────────── 5.8 휴무 순번 · 대체근무 순서에 쓰는 값 ─────────────────────────
 
 /**

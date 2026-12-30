@@ -4,11 +4,11 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, restRotation,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
-import { GROUP_LABEL, KIND_LABEL, SHIFT_LABEL, md } from './labels';
+import { GROUP_LABEL, KIND_LABEL, LINE_ROLE, SHIFT_LABEL, md } from './labels';
 
 export class FlowError extends Error {}
 
@@ -644,6 +644,8 @@ export function setCrew(s: State, personId: string, crew: Crew, today: string) {
 
 /**
  * 근로자 관리 목록에서 근무부서 · 근무조 · 직무코드를 바로 고친다(준 것만 바꾼다).
+ * 직무코드를 고치면 코드가 말하는 부서 · 조 · 남녀도 따라 바꾼다(PET1-AW3 = PET1 부서 · A조 · 여자).
+ *   W(여자)는 품질검사(검사원), M(남자)인데 검사원이던 사람은 BOX&운반(운반)으로 바꾼다. 반장 · OP 같은 남자 역할은 그대로 둔다.
  * 부서나 조가 바뀌면 오늘 이후에 새 근무와 맞지 않는 자동 배치를 지워 배치표에 바로 반영되게 한다.
  */
 export function setPlace(s: State, personId: string, o: { factoryId?: string; crew?: Crew; empNo?: string }, today: string) {
@@ -653,6 +655,13 @@ export function setPlace(s: State, personId: string, o: { factoryId?: string; cr
     if (s.people.some((x) => x.id !== p.id && x.empNo.toLowerCase() === o.empNo!.toLowerCase())) throw new FlowError(`이미 있는 직무코드입니다: ${o.empNo}`);
     p.empNo = o.empNo;
     touch(s);
+    const place = placeOfCode(s, o.empNo, p.id);
+    if (place) {
+      o = { ...o, crew: o.crew ?? place.crew, factoryId: o.factoryId ?? place.factoryId ?? undefined };
+      p.gender = place.gender;
+      if (place.gender === 'F') p.role = LINE_ROLE;
+      else if (p.role === LINE_ROLE) p.role = '운반';
+    }
   }
   if (o.factoryId !== undefined && o.factoryId !== p.factoryId) {
     if (!ix(s).factory.has(o.factoryId)) throw new FlowError('부서를 확인하세요.');

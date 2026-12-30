@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, planAssign, recentOn, recommend, restRotation, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, placeOfCode, planAssign, recentOn, recommend, restRotation, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
@@ -293,6 +293,43 @@ describe('근로자 관리: 목록에서 근무부서 · 근무조 · 직무코�
     adminAction(s, NOW, { type: 'personPlace', id: p.id, crew: crew2 });
     expect(groupMembers(s, 'f2', D, 'day', 'W').standby.some((x) => x.id === p.id)).toBe(true);
     expect(leaderCan({ type: 'personPlace', id: p.id, crew: 'A' })).toBe(false);
+  });
+
+  it('직무코드를 고치면 코드가 말하는 근무부서 · 근무조 · 남녀도 따라 바뀐다(PET1-AW3 = PET1 · A조 · 여자)', () => {
+    const s = seedRaw();
+    // 부서마다 코드 앞머리를 쓰는 사람이 있다: 1공장 = PET1, 2공장 = PET2
+    const women = (f: string, crew: string) => s.people.filter((x) => x.factoryId === f && x.crew === crew && groupOfPerson(x) === 'W');
+    const men = (f: string, crew: string) => s.people.filter((x) => x.factoryId === f && x.crew === crew && groupOfPerson(x) === 'M');
+    let n = 1;
+    for (const f of ['f1', 'f2']) for (const crew of ['A', 'B', 'C']) {
+      for (const x of women(f, crew).slice(0, 3)) x.empNo = `PET${f === 'f1' ? 1 : 2}-${crew}W${n++}`;
+      for (const x of men(f, crew).slice(0, 1)) x.empNo = `PET${f === 'f1' ? 1 : 2}-${crew}M${n++}`;
+    }
+    expect(placeOfCode(s, 'PET2-BW99')).toEqual({ factoryId: 'f2', crew: 'B', gender: 'F' });
+    expect(placeOfCode(s, 'pet1-cm7')).toEqual({ factoryId: 'f1', crew: 'C', gender: 'M' });
+    expect(placeOfCode(s, 'XYZ-AW1')).toEqual({ factoryId: null, crew: 'A', gender: 'F' }); // 모르는 부서
+    expect(placeOfCode(s, '240001')).toBeNull(); // 모양이 다르면 아무것도 정하지 않는다
+    // 1공장 A조 여자 → 코드를 2공장 B조 여자로
+    const p = women('f1', 'A')[0];
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: 'PET2-BW99' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ empNo: 'PET2-BW99', factoryId: 'f2', crew: 'B', gender: 'F', role: '검사원' });
+    // 남자 코드로 바꾸면 남자 · BOX&운반 쪽이 된다. 조도 따라 바뀐다
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: 'PET1-CM98' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ factoryId: 'f1', crew: 'C', gender: 'M', role: '운반' });
+    expect(groupOfPerson(ix(s).person.get(p.id)!)).toBe('M');
+    // 다시 여자 코드로
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: 'PET1-AW97' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ factoryId: 'f1', crew: 'A', gender: 'F', role: '검사원' });
+    // 모르는 부서 앞머리면 부서는 그대로 두고 조 · 남녀만 맞춘다
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: 'XYZ-BW1' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ factoryId: 'f1', crew: 'B', gender: 'F' });
+    // 모양이 다른 코드는 코드만 바뀐다
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: '999001' });
+    expect(ix(s).person.get(p.id)).toMatchObject({ empNo: '999001', factoryId: 'f1', crew: 'B' });
+    // 반장 · OP 처럼 남자 역할인 사람은 남자 코드로 바꿔도 역할이 그대로다
+    const op = s.people.find((x) => x.role === 'OP' && x.factoryId === 'f1')!;
+    adminAction(s, NOW, { type: 'personPlace', id: op.id, empNo: 'PET2-AM96' });
+    expect(ix(s).person.get(op.id)).toMatchObject({ factoryId: 'f2', crew: 'A', gender: 'M', role: 'OP' });
   });
 });
 

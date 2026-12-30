@@ -103,13 +103,13 @@ export default function People({ act, refresh, say, go }: TabProps) {
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {p.active ? (
                         <input key={`${p.id}|${p.empNo}`} className="crew-sel code-in" defaultValue={p.empNo} maxLength={20} aria-label={`${p.name} 직무코드`}
-                          title="직무코드를 고치고 Enter 를 누르거나 다른 곳을 누르면 저장됩니다. 근무자는 이 직무코드로 로그인합니다."
+                          title="직무코드를 고치고 Enter 를 누르거나 다른 곳을 누르면 저장됩니다. 코드에 맞춰 근무부서 · 근무조 · 남녀(M 남자, W 여자)도 함께 바뀝니다(예: PET1-AW3 = PET1 · A조 · 여자). 근무자는 이 직무코드로 로그인합니다."
                           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = p.empNo; e.currentTarget.blur(); } }}
                           onBlur={async (e) => {
                             const el = e.currentTarget;
                             const v = el.value.trim();
                             if (v === p.empNo) { el.value = p.empNo; return; }
-                            if (!(await act({ type: 'personPlace', id: p.id, empNo: v }, `${p.name} 님의 직무코드를 ${v}(으)로 바꿨습니다.`))) el.value = p.empNo;
+                            if (!(await act({ type: 'personPlace', id: p.id, empNo: v }, `${p.name} 님의 직무코드를 ${v}(으)로 바꿨습니다.${/^.+-[ABC][MW]\d+$/i.test(v) ? ' 근무부서 · 근무조도 코드에 맞췄습니다.' : ''}`))) el.value = p.empNo;
                           }} />
                       ) : p.empNo}
                     </td>
