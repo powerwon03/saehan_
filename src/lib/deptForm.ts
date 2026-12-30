@@ -3,10 +3,13 @@
 //  · 교대마다 한 묶음: 「주간/야간근무 · 날짜 · 총인원」 → 부서 × (남 BOX&운반 / 여 품질검사) → 「기타 내용」
 //  · 부서 이름이 「생산1팀 PE」「생산1팀 PET」처럼 같은 팀으로 시작하면 한 팀으로 묶고 PE · PET 을 나눠 적는다
 //  · 이름이 많으면 줄을 늘린다(양식은 줄 수가 정해져 있지만 내용이 넘치지 않게)
+//  · 머리칸 바탕색: 주간은 노란색, 야간은 파란색
+//  · 「기타 내용」에는 부서마다 원래 근무날인데 휴무가 된 사람을 적는다
 import type { Borders, Cell, Style, Workbook, Worksheet } from 'exceljs';
 
 export interface FormGroup { group: string; gender: string; label: string; count: number; diff: number; names: string[] }
-export interface FormBlock { date: string; shift: 'day' | 'night'; depts: { name: string; groups: FormGroup[] }[] }
+/** rested = 그 교대가 원래 근무인데 휴무가 된 사람(회사가 준 휴무 · 승인된 휴무) */
+export interface FormBlock { date: string; shift: 'day' | 'night'; depts: { name: string; groups: FormGroup[]; rested?: string[] }[] }
 
 export const DEFAULT_NOTICE = [
   '1. 개인적인 휴무시 해당부서 팀장&반장님께 선보고 후 최소 근무투입 하루 전에 연락해주시기 바랍니다. (중요)',
@@ -17,7 +20,8 @@ const TITLE = '부 서 별 근 무 자 배 치';
 const HY = 'HY견명조';
 const MG = '맑은 고딕';
 const NAVY = 'FF1F497D'; // 양식의 글자색(테마 「텍스트 2」)
-const BLUE = 'FFC5D9F1'; // 머리칸 바탕
+const BLUE = 'FFC5D9F1'; // 머리칸 바탕(야간)
+const YELLOW = 'FFFFFF00'; // 머리칸 바탕(주간)
 const GRAY = 'FFF2F2F2'; // 남 BOX&운반 줄 바탕
 const SUBHEAD = 'FF366092';
 const COUNT_FMT = '#,##0"명"';
@@ -88,7 +92,9 @@ const col = (c: number) => String.fromCharCode(64 + c);
 
 /** 교대 하나의 묶음을 row 부터 그리고, 다음 줄 번호를 돌려준다 */
 function drawBlock(ws: Worksheet, row: number, b: FormBlock): number {
-  const head: Look = { font: HY, size: 14, color: NAVY, fill: BLUE, wrap: true };
+  // 주간은 노란색, 야간은 파란색
+  const TONE = b.shift === 'day' ? YELLOW : BLUE;
+  const head: Look = { font: HY, size: 14, color: NAVY, fill: TONE, wrap: true };
   const teams = teamsOf(b.depts);
   const [y, m, d] = b.date.split('-').map(Number);
 
@@ -112,9 +118,9 @@ function drawBlock(ws: Worksheet, row: number, b: FormBlock): number {
 
   // ① 교대 · 날짜 · 총인원
   ws.getRow(row).height = 22.5;
-  box(ws, row, 1, row, 4, b.shift === 'day' ? '주간근무' : '야간근무', { font: HY, size: 16, bold: true, color: NAVY, fill: BLUE }, { top: 'medium', bottom: 'thin', left: 'medium', right: 'thin' });
+  box(ws, row, 1, row, 4, b.shift === 'day' ? '주간근무' : '야간근무', { font: HY, size: 16, bold: true, color: NAVY, fill: TONE }, { top: 'medium', bottom: 'thin', left: 'medium', right: 'thin' });
   box(ws, row, 5, row, 11, new Date(Date.UTC(y, m - 1, d)), { font: HY, size: 16, bold: true, color: NAVY, numFmt: DATE_FMT }, { top: 'medium', bottom: 'thin', left: 'thin', right: 'thin' });
-  box(ws, row, 12, row, 13, '총인원', { font: HY, size: 16, bold: true, color: NAVY, fill: BLUE }, { top: 'medium', bottom: 'thin', left: 'thin', right: 'thin' });
+  box(ws, row, 12, row, 13, '총인원', { font: HY, size: 16, bold: true, color: NAVY, fill: TONE }, { top: 'medium', bottom: 'thin', left: 'thin', right: 'thin' });
   const total = plan.reduce((n, t) => n + t.sections.reduce((k, s) => k + s.count, 0), 0);
   box(ws, row, 14, row, 14, last >= first ? { formula: `SUM(M${first}:M${last})`, result: total } : 0,
     { font: HY, size: 16, color: NAVY, numFmt: COUNT_FMT }, { top: 'medium', bottom: 'thin', left: 'thin', right: 'medium' });
@@ -160,30 +166,35 @@ function drawBlock(ws: Worksheet, row: number, b: FormBlock): number {
     });
     const sum = t.sections.reduce((n, s) => n + s.count, 0);
     const note = t.sections.flatMap((sec) => sec.subs.filter((s) => s.diff < 0).map((s) => `${[s.sub, sec.label].filter(Boolean).join(' ')} ${-s.diff}명 부족`)).join('\n');
-    box(ws, t1, 1, t2, 1, t.name, { font: HY, size: 12, bold: true, fill: BLUE, vertical: true, wrap: true }, { top: teamTop, bottom: teamBottom, left: 'medium', right: 'thin' });
+    box(ws, t1, 1, t2, 1, t.name, { font: HY, size: 12, bold: true, fill: TONE, vertical: true, wrap: true }, { top: teamTop, bottom: teamBottom, left: 'medium', right: 'thin' });
     box(ws, t1, 13, t2, 13, { formula: `SUM(L${t1}:L${t2})`, result: sum }, { font: HY, size: 10.5, numFmt: COUNT_FMT }, { top: teamTop, bottom: teamBottom, left: 'thin', right: 'thin' });
     box(ws, t1, 14, t2, 14, note, { font: HY, size: 11, wrap: true }, { top: teamTop, bottom: teamBottom, left: 'thin', right: 'medium' });
   });
 
-  // ④ 기타 내용: 부서마다 한 줄(반장 · OP 를 적는다) + 「기타」
+  // ④ 기타 내용: 부서마다 한 줄(원래 근무날인데 휴무가 된 사람을 적는다) + 「기타」
   ws.getRow(r).height = 22.5;
-  const head2: Look = { font: HY, size: 14, color: NAVY, fill: BLUE, wrap: true };
+  const head2: Look = { font: HY, size: 14, color: NAVY, fill: TONE, wrap: true };
   box(ws, r, 1, r, 4, '부서', head2, { top: 'medium', bottom: 'thin', left: 'medium', right: 'thin' });
   box(ws, r, 5, r, 11, '기타 내용', head2, { top: 'medium', bottom: 'thin', left: 'thin', right: 'thin' });
   box(ws, r, 12, r, 14, '비고', head2, { top: 'medium', bottom: 'thin', left: 'thin', right: 'medium' });
   r++;
   const etc = [...teams.flatMap((t) => t.subs.map((s) => ({
     name: s.dept.name,
-    text: s.dept.groups.filter((g) => g.group === 'F' && g.names.length).map((g) => `${g.label}: ${g.names.join(', ')}`).join(' / '),
+    // 이름이 많으면 칸 폭에 맞춰 줄을 나눈다
+    text: [
+      ...s.dept.groups.filter((g) => g.group === 'F' && g.names.length).map((g) => `${g.label}: ${g.names.join(', ')}`),
+      ...(s.dept.rested?.length ? [nameLines(s.dept.rested.map((n, i) => (i === 0 ? `휴무: ${n}` : n)), 84).join('\n')] : []),
+    ].join('\n'),
     bold: true,
   }))), { name: '기타', text: '', bold: false }];
   etc.forEach((e, i) => {
     const end = i === etc.length - 1;
     const top: Line | undefined = i === 0 ? undefined : 'hair';
     const bottom: Line = end ? 'medium' : 'hair';
-    ws.getRow(r).height = 22.5;
+    const lines = e.text ? e.text.split('\n').length : 1;
+    ws.getRow(r).height = lines > 1 ? 16.5 * lines + 6 : 22.5;
     box(ws, r, 1, r, 4, e.name, e.bold ? { font: MG, size: 10, bold: true, color: SUBHEAD, wrap: true } : { font: MG, size: 11 }, { top, bottom, left: 'medium', right: 'thin' });
-    box(ws, r, 5, r, 13, e.text, { font: MG, size: 10.5, align: 'left' }, { top, bottom, left: 'thin', right: 'thin' });
+    box(ws, r, 5, r, 13, e.text, { font: MG, size: 10.5, align: 'left', wrap: lines > 1 }, { top, bottom, left: 'thin', right: 'thin' });
     box(ws, r, 14, r, 14, '', { font: MG, size: 11, align: 'left' }, { top, bottom, left: 'thin', right: 'medium' });
     r++;
   });

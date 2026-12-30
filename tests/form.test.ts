@@ -103,4 +103,31 @@ describe('부서별 근무자 배치 엑셀 양식', () => {
     expect(['C33', 'C34', 'C35'].map((c) => ws.getCell(c).value)).toEqual(['1. 첫째 줄', '2. 둘째 줄', '3. 연락처 줄']);
     expect(ws.pageSetup.printArea).toBe('A1:N35');
   });
+
+  it('주간은 노란색, 야간은 파란색 머리칸이다', async () => {
+    const ws = await sheet([block('2026-11-27', 'night'), block('2026-11-28', 'day')]);
+    const fill = (c: string) => (ws.getCell(c).fill as ExcelJS.FillPattern).fgColor?.argb;
+    // 야간 묶음: 교대 · 총인원 · 머리칸 · 팀 이름 · 기타 내용 머리칸
+    for (const c of ['A2', 'L2', 'A3', 'E3', 'N3', 'A4', 'A9', 'A12', 'E12', 'L12']) expect(fill(c), c).toBe('FFC5D9F1');
+    // 주간 묶음(18번째 줄부터)
+    for (const c of ['A18', 'L18', 'A19', 'E19', 'N19', 'A20', 'A25', 'A28', 'E28', 'L28']) expect(fill(c), c).toBe('FFFFFF00');
+    // 남 BOX&운반 줄의 회색 바탕은 그대로다
+    expect(fill('E20')).toBe('FFF2F2F2');
+  });
+
+  it('원래 근무날인데 휴무가 된 사람은 「기타 내용」에 부서별로 적는다', async () => {
+    const b = block('2026-11-28', 'day');
+    b.depts[0].rested = ['여나1', '여나2']; // 생산1팀 PET
+    b.depts[2].rested = people('쉬는사람', 30); // 생산2팀: 많으면 줄을 나누고 줄 높이를 늘린다
+    const ws = await sheet([b]);
+    expect(['A13', 'A14', 'A15'].map((c) => ws.getCell(c).value)).toEqual(['생산1팀 PE', '생산1팀 PET', '생산2팀']);
+    expect(ws.getCell('E13').value ?? '').toBe(''); // 쉬는 사람이 없는 부서는 빈칸
+    expect(ws.getCell('E14').value).toBe('반장 · OP: 반다1, 반다2\n휴무: 여나1, 여나2');
+    const long = String(ws.getCell('E15').value);
+    expect(long.startsWith('반장 · OP: 반다1\n휴무: 쉬는사람1, ')).toBe(true);
+    expect(long.replace(/^[^\n]*\n휴무: /, '').split(/, |\n/)).toHaveLength(30);
+    expect(ws.getCell('E15').alignment).toMatchObject({ wrapText: true });
+    expect(ws.getRow(15).height).toBeGreaterThan(22.5);
+    expect(ws.getRow(13).height).toBe(22.5);
+  });
 });

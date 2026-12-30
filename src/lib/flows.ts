@@ -4,7 +4,7 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation, AUTO_REST,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
@@ -376,11 +376,11 @@ export function placeForAbsence(s: State, absenceId: string, personId: string, n
 // ───────────── 부서 자동 배치(관리자) ─────────────
 
 const AUTO_SUPPORT = '자동 배치(지원)';
-/** 자동 배치가 필요 인원에 맞추려고 준 휴무(다시 자동 배치하면 되돌리고 새로 정한다) */
-export const AUTO_REST = '인원 여유(자동 배치)';
+
 
 /**
  * 관리자의 「자동 배치」: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다.
+ *  ⓪ 반장이 수를 보낸(또는 관리자가 정한) 부서 · 구분만 배치한다. 아직 안 보낸 곳은 눌러도 비워 둔다(화면에 사람을 넣지 않는다).
  *  ① 각자 자기 부서 · 구분에 넣는다(그 교대 정규 근무자).
  *  ② 사람이 남는 곳에서 모자라는 곳으로 보낸다(지원). 이번 달 근무일수가 적은 사람부터.
  *     필요 인원이 정해진 곳끼리만 맞춘다(반장이 아직 안 보낸 곳은 건드리지 않는다).
@@ -450,10 +450,11 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
   // 쉬게 된 사람 · 다시 나오게 된 사람에게만 알린다
   for (const id of nowRest) if (!wasRest.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 쉬는 날로 바뀌었습니다`, 'push', now);
   for (const id of wasRest) if (!nowRest.has(id) && ix(s).person.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 다시 나오는 날로 바뀌었습니다`, 'push', now);
-  // 반장 · OP 는 배치에서 빼므로 세지 않는다
+  // 반장 · OP 는 배치에서 빼므로 세지 않는다. 배치된 사람은 필요 인원이 정해진 곳에만 있다
   const all = cells;
   return {
-    present: all.reduce((n, c) => n + groupMembers(s, c.factoryId, date, shift, c.group).count, 0),
+    present: all.filter((c) => needSet(s, c.factoryId, date, shift, c.group))
+      .reduce((n, c) => n + groupMembers(s, c.factoryId, date, shift, c.group).count, 0),
     moved, rested: nowRest.size,
     short: all.reduce((n, c) => n + Math.max(0, lack(c)), 0),
   };

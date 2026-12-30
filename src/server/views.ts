@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, freeCodes, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, freeCodes, AUTO_REST, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -317,7 +317,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
             tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0, gender: p?.gender ?? '', ...turnOf(p),
           };
         }),
-        ...(placed ? m.standby : []).map((p) => ({
+        // 반장이 수를 보낸(또는 관리자가 정한) 곳만 배치한다. 아직 안 보낸 곳은 자동 배치를 눌러도 비워 둔다
+        ...(placed && set ? m.standby : []).map((p) => ({
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
           from: '', tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string, ...turnOf(p),
         })),
@@ -337,7 +338,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
         quota: groupQuota(s, f.id, group) !== undefined,
         overridden: needOverride(s, date, shift, grpId(f.id, group)) !== undefined,
         set, count: people.length, diff: set ? people.length - need : 0, people, expected: m.count,
-        absent: mine.filter((a) => a.kind !== 'short').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
+        // 자동 배치가 필요 인원에 맞추려고 쉬게 한 사람(티오 중 뽑히지 않은 사람)은 배치 화면에 보여 주지 않는다
+        absent: mine.filter((a) => a.kind !== 'short' && a.reason !== AUTO_REST).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
           id: a.id, personId: a.personId, name: name(a.personId), kind: a.kind, reportedBy: a.reportedBy, status: a.status,
           createdAt: a.createdAt, resolvedName: name(a.resolvedPersonId),
         })),
@@ -348,6 +350,9 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     });
     return {
       factoryId: f.id, name: f.name, crews: crewsOn(s.settings, f, date, shift),
+      // 그 교대가 원래 근무인데 휴무가 된 사람(회사가 준 휴무 · 자동 배치로 쉬게 된 사람 · 승인된 휴무). 엑셀 양식의 「기타 내용」에 적는다
+      rested: abs.filter((a) => (a.kind === 'rest' || a.kind === 'leave') && a.personId && I.person.has(a.personId))
+        .map((a) => name(a.personId)).sort((a, b) => a.localeCompare(b, 'ko')),
       status: I.board.get(boardId(date, shift, f.id))?.status ?? 'draft', groups,
     };
   });

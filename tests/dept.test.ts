@@ -24,6 +24,16 @@ function seedDemo() {
   return s;
 }
 const NOW = seoulMs(D, '07:00');
+/** 반장이 그날 주간 · 야간 모든 부서 · 구분에 「그 조 인원 그대로」 보낸 상태로 만든다(반장이 보낸 곳만 배치되므로) */
+function sendAll(s: State) {
+  const o = { ...(s.settings.needOverrides ?? {}) };
+  for (const f of s.factories) for (const shift of ['day', 'night'] as const) for (const g of ['M', 'W'] as const) {
+    o[`${D}|${shift}|${grpId(f.id, g)}`] = groupMembers(s, f.id, D, shift, g).count;
+  }
+  s.settings.needOverrides = o;
+  return s;
+}
+const seedSent = () => sendAll(seedRaw());
 const MIN = 60000;
 const slot = { factoryId: 'f1', date: D, shift: 'day' as const };
 const W = grpId('f1', 'W');
@@ -46,14 +56,21 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     for (const g of f1.groups) {
       // 반장이 보내기 전에는 필요 인원이 없다(정원 · 라인 합계는 티오일 뿐이다). 부족 · 여유도 따지지 않는다
       expect(g).toMatchObject({ set: false, need: 0, diff: 0 });
-      expect(g.count).toBe(groupMembers(s, 'f1', D, 'day', g.group).count);
-      expect(g.people.every((p) => !p.line && !p.tag)).toBe(true); // 아직 라인도 대체도 없다
+      // 반장이 아직 안 보낸 곳은 자동 배치를 눌렀어도 비어 있다(티오 인원을 넣지 않는다)
+      expect(g.count).toBe(0);
+      expect(g.people).toEqual([]);
     }
-    // 품질검사는 A조 검사원, BOX&운반은 A조 운반 · BOX
-    const w = f1.groups.find((g) => g.group === 'W')!;
+    expect(v.summary).toMatchObject({ need: 0, present: 0, short: 0, spare: 0, unset: 4, groups: 4 });
+    // 수를 정하면 그 구분에만 사람이 들어간다. 품질검사는 A조 검사원
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: groupMembers(s, 'f1', D, 'day', 'W').count });
+    const v1 = deptView(s, NOW, { date: D, shift: 'day' });
+    const w = v1.depts[0].groups.find((g) => g.group === 'W')!;
+    expect(w.count).toBe(groupMembers(s, 'f1', D, 'day', 'W').count);
+    expect(w.people.every((p) => !p.line && !p.tag)).toBe(true); // 아직 라인도 대체도 없다
+    expect(v1.depts[0].groups.find((g) => g.group === 'M')!.people).toEqual([]);
+    expect(v1.depts[1].groups.every((g) => g.people.length === 0)).toBe(true);
     expect(w.people.every((p) => ix(s).person.get(p.personId)!.role === '검사원' && p.crew === 'A')).toBe(true);
-    expect(v.summary.present).toBe(v.depts.flatMap((d) => d.groups).reduce((n, g) => n + g.count, 0));
-    expect(v.summary).toMatchObject({ need: 0, short: 0, spare: 0, unset: 4, groups: 4 });
+    expect(v1.summary.present).toBe(w.count);
     // 수를 정한 곳만 필요 · 부족 · 여유를 센다
     adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: w.count + 2 });
     const v2 = deptView(s, NOW, { date: D, shift: 'day' });
@@ -231,8 +248,13 @@ describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서�
     const order = () => g().people.filter((p) => !p.tag).sort((a, b) => a.turn - b.turn).map((p) => p.name);
     // 반장이 보낸 수만큼만 배치된다
     expect(g()).toMatchObject({ count: names.length - 2, need: names.length - 2, diff: 0 });
-    expect(g().absent.map((x) => x.name).sort()).toEqual([names[0], names[1]].sort());
     const id = (name: string) => restRotation(s, 'f1', 'A', 'W').find((x) => x.person.name === name)!.person.id;
+    expect(s.absences.filter((x) => x.kind === 'rest').map((x) => x.personId).sort()).toEqual([id(names[0]), id(names[1])].sort());
+    // 뽑히지 않아 쉬는 사람(티오 중 남는 사람)은 배치 화면에 보이지 않는다. 엑셀 양식의 「기타 내용」에 적을 이름으로는 온다
+    expect(g().absent).toEqual([]);
+    expect(deptView(s, NOW, { date: D, shift: 'day' }).depts[0].rested).toEqual([names[0], names[1]]);
+    expect(deptView(s, NOW, { date: D, shift: 'day' }).depts[1].rested).toEqual([]);
+    expect(g().people.some((p) => p.name === names[0] || p.name === names[1])).toBe(false);
     expect(s.messages.filter((m) => m.body.includes('쉬는 날로 바뀌었습니다')).map((m) => m.personId).sort()).toEqual([id(names[0]), id(names[1])].sort());
     const u = unit().people;
     expect(u[1]).toMatchObject({ name: names[1], last: true, next: false, lastRest: D, rests: 1 });
@@ -486,7 +508,7 @@ describe('근무자 화면', () => {
 
 describe('근로자 관리', () => {
   it('조를 바꾸면 그 교대 배치에서 바로 빠지고 새 조의 교대에 들어간다', () => {
-    const s = seedDemo();
+    const s = sendAll(seedDemo());
     autoAssign(s, 'f1', D, 'day', NOW);
     const a = s.assignments.find((x) => x.postId === 'f1-L5')!;
     const p = ix(s).person.get(a.personId)!;
@@ -585,7 +607,11 @@ describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는�
   const cnt = (s: State, factoryId: string, group: 'M' | 'W') => groupMembers(s, factoryId, D, 'day', group).count;
 
   it('누르기 전에는 부서 명단이 비어 있고 반장도 시작할 수 없다. 누르면 부서별로 들어간다', () => {
-    const s = seedRaw();
+    // 반장이 아무것도 안 보냈으면 눌러도 아무도 배치되지 않는다
+    const none = seedRaw();
+    expect(adminAction(none, NOW, { type: 'autoDept', date: D, shift: 'day' })).toMatchObject({ present: 0, moved: 0, rested: 0, short: 0 });
+    expect(deptView(none, NOW, { date: D, shift: 'day' }).depts.flatMap((d) => d.groups).every((g) => g.people.length === 0)).toBe(true);
+    const s = seedSent();
     const before = deptView(s, NOW, { date: D, shift: 'day' });
     expect(before.placed).toBe(false);
     expect(before.expected).toBeGreaterThan(0);
@@ -659,7 +685,7 @@ describe('관리자 자동 배치: 엑셀 없이 부서별로 사람을 넣는�
 
 describe('자동 배치 뒤 고치기', () => {
   it('관리자가 손으로 옮긴 사람은 다시 자동 배치해도 그대로이고, 뺀 사람은 원래 자리로 돌아간다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     const dept = () => deptView(s, NOW, { date: D, shift: 'day' });
     const from = dept().depts[1].groups.find((g) => g.group === 'W')!;
@@ -690,7 +716,7 @@ describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바�
   const has = (s: State, dep: number, group: string, id: string) => groupOf(s, dep, group).people.find((p) => p.personId === id);
 
   it('다른 부서 사람을 고르면 두 사람의 부서를 맞바꾸고, 다시 바꾸면 제자리로 돌아간다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     const a = groupOf(s, 0, 'W').people.find((p) => !p.tag && !p.out)!;
     const b = groupOf(s, 1, 'W').people.find((p) => !p.tag && !p.out)!;
@@ -715,7 +741,7 @@ describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바�
   });
 
   it('쉬는 사람을 고르면 그 사람이 대신 나오고 원래 사람은 그날 쉰다. 반장이 라인에 세운 사람도 바꿀 수 있다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     const a = groupOf(s, 0, 'W').people.find((p) => !p.tag && !p.out)!;
     adminAction(s, NOW, { type: 'toLine', ...slot, postId: 'f1-L1', personId: a.personId }); // 반장이 이미 라인에 세웠다
@@ -736,7 +762,7 @@ describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바�
   });
 
   it('남자는 품질검사로 바꿔 넣지 않는다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     const woman = groupOf(s, 0, 'W').people.find((p) => !p.out)!;
     const man = deptView(s, NOW, { date: D, shift: 'day' }).depts.flatMap((d) => d.groups).flatMap((g) => g.people).find((p) => p.gender === 'M');
@@ -749,7 +775,7 @@ describe('필요 인원이 줄어 사람이 남을 때: 휴무 부여 말고 모
   const cell = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
 
   it('남는 부서의 사람을 모자라는 부서로 옮기면 여유와 부족이 한 명씩 줄고 「지원」으로 표시된다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     // 1공장 품질검사는 필요 인원을 줄여 남게, 2공장 품질검사는 늘려 모자라게 만든다
     adminAction(s, NOW, { type: 'groupNeed', factoryId: 'f1', date: D, shift: 'day', group: 'W', need: cell(s, 0, 'W').count - 2 });
@@ -842,7 +868,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
   });
 
   it('관리자가 이미 배치한 뒤에 수가 바뀌면 다시 자동 배치하고, 바뀐 수에 표시가 붙는다', () => {
-    const s = seedRaw();
+    const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
     // 1공장 품질검사를 2명 줄여 보내고, 2공장 품질검사는 관리자가 2명 늘려 둔 상태
     adminAction(s, NOW, { type: 'groupNeed', factoryId: 'f2', date: D, shift: 'day', group: 'W', need: cell(s, 1, 'W').count + 2 });

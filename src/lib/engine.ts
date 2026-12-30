@@ -223,6 +223,9 @@ export function groupNeed(s: State, factoryId: string, date: string, shift: Shif
   return needs(s, factoryId, date, shift).filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0);
 }
 
+/** 자동 배치가 필요 인원에 맞추려고 준 휴무(다시 자동 배치하면 되돌리고 새로 정한다). 배치 화면에는 보여 주지 않는다 */
+export const AUTO_REST = '인원 여유(자동 배치)';
+
 /** 관리자가 그 교대의 부서 배치(자동 배치)를 했는지 */
 export const deptPlaced = (s: State, date: string, shift: Shift) => !!s.settings.deptDone?.[`${date}|${shift}`];
 

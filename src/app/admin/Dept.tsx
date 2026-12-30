@@ -87,7 +87,8 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const { need, present, short, spare, unset, groups: groupCount } = d.summary;
   const noNeed = unset === groupCount; // 반장이 아직 아무 곳도 안 보냈다
   /** 그 구분에 지금 있는(배치 전이면 나올) 사람 수 */
-  const now = (g: Any) => (d.placed ? g.count : g.expected);
+  // 필요 인원을 − / + 로 처음 정할 때의 기준: 배치된 곳은 지금 인원, 아직 수가 없는 곳은 그 조 인원
+  const now = (g: Any) => (d.placed && g.set ? g.count : g.expected);
   const seen = () => act({ type: 'seenNeed', date: d.date, shift: d.shift });
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
@@ -109,13 +110,14 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
       const block = (x: Any) => ({
         date: x.date as string, shift: x.shift as 'day' | 'night',
         depts: x.depts.map((dep: Any) => ({
-          name: dep.name as string,
+          name: dep.name as string, rested: (dep.rested ?? []) as string[],
           groups: dep.groups.map((g: Any) => ({ group: g.group, gender: g.gender, label: g.label, count: g.count, diff: g.diff, names: g.people.map(nameOf) })),
         })),
       });
+      // 주간 · 야간을 한 장에 함께 낸다: 보고 있는 교대와 바로 다음 교대(아직 배치 전이면 빈 칸으로)
       const next = d.shift === 'night' ? { date: addDays(d.date, 1), shift: 'day' } : { date: d.date, shift: 'night' };
       const after = await get(`/api/admin/dept?${qs(next)}`);
-      const blocks = [block(d), ...(after.placed ? [block(after)] : [])];
+      const blocks = [block(d), block(after)];
       const data = await buildDeptForm(blocks, d.notice ?? undefined);
       const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const link = document.createElement('a');
@@ -125,7 +127,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      say(blocks.length > 1 ? '엑셀 양식을 받았습니다(이 교대와 다음 교대).' : '엑셀 양식을 받았습니다.');
+      say('엑셀 양식을 받았습니다(주간 · 야간 함께).');
     } catch (e) {
       say((e as Error).message || '엑셀을 만들지 못했습니다.', true);
     }
@@ -184,7 +186,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
         {d.placed
           ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다.'
-          : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다.'}
+          : '「자동 배치」를 누르면 반장이 인원수를 보낸 부서만, 보낸 수만큼 배치됩니다. 아직 안 보낸 부서는 비워 둡니다.'}
       </p>
 
       {d.depts.map((dep: Any) => (
@@ -210,6 +212,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                     </button>
                   ))}
                   {!d.placed && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>나올 사람 {g.expected}명</span>}
+                  {d.placed && !g.set && !g.people.length && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>반장이 인원수를 보내면 배치됩니다</span>}
                   {g.absent.map((a: Any) => (
                     <span key={a.id} className="slot gone" title={`${KIND_LABEL[a.kind as 'absent']} · 눌러서 취소`}
                       onClick={() => confirm(`${a.name} 님의 ${KIND_LABEL[a.kind as 'absent']} 등록을 취소하고 되돌릴까요?`) && void act({ type: 'cancelAbsence', absenceId: a.id })}>
@@ -220,7 +223,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                     <span key={r.id} className="badge badge-wait" style={{ margin: 2 }}>{r.name} 응답 대기 {minsLeft(r.expiresAt) > 90 ? `${Math.round(minsLeft(r.expiresAt) / 60)}시간` : `${minsLeft(r.expiresAt)}분`}</span>
                   ))}
                 </td>
-                <td className="c-need">{d.placed ? g.count : <span className="muted">-</span>}</td>
+                <td className="c-need">{d.placed && (g.set || g.count > 0) ? g.count : <span className="muted">-</span>}</td>
                 <td className="c-need">
                   {/* 반장이 보냈거나 관리자가 정한 수만 필요 인원이다. 그전에는 미정(정원은 티오일 뿐이라 쓰지 않는다) */}
                   <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.fresh ? '반장이 새로 보내 바뀐 수입니다. 숫자를 누르거나 자동 배치를 하면 색이 없어집니다.' : g.set ? '반장이 보낸 수입니다. 현장 상황에 맞게 − / + 로 고칠 수 있습니다.'
