@@ -412,10 +412,11 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .need-total{margin-left:auto;font-size:14px;color:var(--text-2)}
 .need-total strong{font-size:18px;color:var(--text)}
 .need-warn{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fdf1d8;color:#6b4e00;font-size:13px;font-weight:600}
-/* 관리자 「배치」: 반장이 보낸 필요 인원 */
-.sent-need{margin-bottom:14px;padding:12px 16px;font-size:13px;display:flex;flex-direction:column;gap:6px}
-.sent-row{display:flex;gap:10px;align-items:baseline}
-.sent-f{flex:0 0 auto;min-width:64px;font-weight:700}
+/* 관리자 「배치」: 요약 칸 아래쪽 줄 = 반장이 보낸 필요 인원 */
+.sent-need{flex:1 1 100%;margin-top:-14px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center}
+.sent-row{display:inline-flex;gap:8px;align-items:center}
+.sent-f{font-weight:700}
+.sent-row .new-tag{margin-left:0}
 .new-tag{margin-left:6px;padding:1px 7px;border:0;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;font-weight:800;letter-spacing:.3px;cursor:pointer;vertical-align:middle}
 .new-tag:hover{background:#c93a3f}
 /* 반장이 새로 보내 바뀐 필요 인원: 색으로만 알린다 */

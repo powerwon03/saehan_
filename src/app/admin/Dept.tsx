@@ -161,30 +161,23 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
             ? <button className="btn" onClick={auto} title="자동으로 보낸 지원을 되돌리고 부서별 인원을 다시 맞춥니다">다시 자동 배치</button>
             : <button className="btn btn-primary" style={{ minHeight: 48, fontSize: 17 }} onClick={auto}>자동 배치</button>}
         </div>
+        {/* 반장이 보낸 필요 인원: 언제 보냈는지. 새로 온 수는 NEW 로만 표시하고, 누르면 표시가 없어진다 */}
+        <div className="sent-need">
+          <strong>반장이 보낸 필요 인원</strong>
+          {d.sent.map((x: Any) => (
+            <span key={x.factoryId} className="sent-row">
+              <span className="sent-f">{x.factory}</span>
+              {x.at ? <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span> : <span className="muted">아직 안 보냄</span>}
+              {x.at && x.fresh && <button className="new-tag" title="눌러서 확인" onClick={seen}>NEW</button>}
+            </span>
+          ))}
+        </div>
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
         {d.placed
           ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다.'
           : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다.'}
       </p>
-
-      {/* 반장이 보낸 필요 인원: 언제 보냈는지. 새로 온 수는 NEW 로만 표시하고, 누르면 표시가 없어진다 */}
-      {d.sent.some((x: Any) => x.at) ? (
-        <div className="card sent-need">
-          <strong>반장이 보낸 필요 인원</strong>
-          {d.sent.map((x: Any) => (
-            <div key={x.factoryId} className="sent-row">
-              <span className="sent-f">{x.factory}</span>
-              {x.at ? (
-                <span>
-                  <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span>
-                  {x.fresh && <button className="new-tag" title="눌러서 확인" onClick={seen}>NEW</button>}
-                </span>
-              ) : <span className="muted">아직 안 보냄</span>}
-            </div>
-          ))}
-        </div>
-      ) : <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>반장이 아직 이 교대의 필요 인원을 보내지 않았습니다.</p>}
 
       {d.depts.map((dep: Any) => (
         <table key={dep.factoryId} className="grid dept" style={{ marginBottom: 14 }}>
