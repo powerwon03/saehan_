@@ -2,7 +2,7 @@ import { api, HttpError, requireStaff } from '@/server/session';
 import { LEADER_VIEWS } from '@/server/roles';
 import { read } from '@/server/store';
 import { lockedWorkers } from '@/server/accounts';
-import { alertsView, attendanceView, boardView, deptView, evalView, leavesView, masterView, outsourceView, peopleView, planView, slotView } from '@/server/views';
+import { alertsView, attendanceView, boardView, deptView, evalView, leavesView, masterView, needView, outsourceView, peopleView, planView, slotView } from '@/server/views';
 import { isDate } from '@/lib/dates';
 
 export async function GET(req: Request, ctx: { params: Promise<{ view: string }> }) {
@@ -18,6 +18,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ view: string }>
         return read(s.c, (st, now) => boardView(st, now, { factoryId: g('factory'), date: g('date'), shift: g('shift') }));
       case 'dept':
         return read(s.c, (st, now) => deptView(st, now, { date: g('date'), shift: g('shift') }));
+      case 'need':
+        return read(s.c, (st, now) => needView(st, now, { factoryId: g('factory'), date: g('date') }));
       case 'eval':
         return read(s.c, (st, now) => evalView(st, now, { month: g('month') }));
       case 'slot': {

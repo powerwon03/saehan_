@@ -9,7 +9,7 @@ import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, req
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
-import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, outsourceView, workerView } from '@/server/views';
+import { agencyView, alertsView, boardView, deptView, evalView, forecast, leavesView, needView, outsourceView, workerView } from '@/server/views';
 import { leaderCan } from '@/server/roles';
 import { md } from '@/lib/labels';
 
@@ -731,6 +731,106 @@ describe('필요 인원이 줄어 사람이 남을 때: 휴무 부여 말고 모
     // 반장 명단에도 옮겨 간 부서 쪽에 나온다
     expect(boardView(s, NOW, { factoryId: 'f2', date: D, shift: 'day' }).roster.find((x) => x.personId === p.personId)).toMatchObject({ tag: 'support', group: 'W' });
     expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' }).roster.some((x) => x.personId === p.personId)).toBe(false);
+  });
+});
+
+describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「배치」의 필요 인원이 된다', () => {
+  const cell = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
+  const form = (s: State, date = D) => needView(s, NOW, { factoryId: 'f1', date });
+  const sentOf = (s: State, dep = 0) => deptView(s, NOW, { date: D, shift: 'day' }).sent[dep];
+  const send = (s: State, shifts: Record<string, Record<string, number>>, date = D) => adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date, shifts }) as { changed: number; replaced: boolean };
+
+  it('입력 창에는 그 날짜의 주간 · 야간 필요 인원이 지금 값으로 채워져 나온다', () => {
+    const s = seedRaw();
+    const v = form(s);
+    expect(v).toMatchObject({ factoryId: 'f1', factory: '1공장', date: D });
+    expect(v.shifts.map((x) => x.shift)).toEqual(['day', 'night']);
+    for (const x of v.shifts) {
+      expect(x).toMatchObject({ sentAt: null, placed: false });
+      expect(x.groups.map((g) => g.group)).toEqual(['M', 'W', 'F']);
+      for (const g of x.groups) expect(g.need).toBe(groupNeed(s, 'f1', D, x.shift, g.group));
+    }
+    // 반장 계정으로 볼 수 있고 보낼 수 있다
+    expect(leaderCan({ type: 'sendNeed', factoryId: 'f1', date: D, shifts: {} })).toBe(true);
+    expect(leaderCan({ type: 'groupNeed', ...slot, group: 'W', need: 1 })).toBe(false);
+  });
+
+  it('보내기 전에는 관리자 화면이 그대로이고, 보내면 필요 인원이 바뀌며 보낸 기록이 남는다', () => {
+    const s = seedRaw();
+    const w0 = cell(s, 0, 'W').need, m0 = cell(s, 0, 'M').need, f0 = cell(s, 0, 'F').need;
+    const night0 = groupNeed(s, 'f1', D, 'night', 'W');
+    expect(sentOf(s)).toMatchObject({ factory: '1공장', at: null, change: '' });
+    const r = send(s, { day: { M: m0 + 1, W: w0 - 2, F: f0 }, night: { W: night0 } });
+    expect(r).toEqual({ changed: 2, replaced: false });
+    expect([cell(s, 0, 'M').need, cell(s, 0, 'W').need, cell(s, 0, 'F').need]).toEqual([m0 + 1, w0 - 2, f0]);
+    expect(cell(s, 0, 'W').overridden).toBe(true);
+    // 다른 부서 · 다른 교대는 그대로다
+    expect(groupNeed(s, 'f1', D, 'night', 'W')).toBe(night0);
+    expect(sentOf(s, 1).at).toBeNull();
+    // 관리자 화면에 보낸 시각과 바뀐 내용이 나온다
+    const sent = sentOf(s);
+    expect(sent.at).toBeTruthy();
+    expect(sent.change).toContain(`품질검사 ${w0}→${w0 - 2}명`);
+    expect(sent.change).toContain(`BOX&운반 ${m0}→${m0 + 1}명`);
+    expect(sent.change).not.toContain('다시 자동 배치'); // 아직 배치 전이다
+    expect(s.messages.at(-1)!.body).toContain('1공장');
+    // 입력 창에도 보낸 값과 보낸 시각이 나온다
+    const day = form(s).shifts[0], night = form(s).shifts[1];
+    expect(day.sentAt).toBeTruthy();
+    expect(day.groups.find((g) => g.group === 'W')!.need).toBe(w0 - 2);
+    expect(night.sentAt).toBeTruthy(); // 수가 같아도 보냈다는 기록은 남는다
+    // 그 수에 맞춰 관리자가 자동 배치한다
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    expect(cell(s, 0, 'W').diff).toBe(cell(s, 0, 'W').count - (w0 - 2));
+  });
+
+  it('같은 수를 다시 보내면 바뀐 내용은 그대로 두고 보낸 시각만 새로 적는다', () => {
+    const s = seedRaw();
+    const w0 = cell(s, 0, 'W').need;
+    send(s, { day: { W: w0 - 1 } });
+    const first = sentOf(s);
+    const msgs = s.messages.length;
+    const r = adminAction(s, NOW + 5 * MIN, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: w0 - 1 } } }) as { changed: number };
+    expect(r.changed).toBe(0);
+    expect(sentOf(s).change).toBe(first.change);
+    expect(sentOf(s).changedAt).toBe(first.changedAt);
+    expect(sentOf(s).at).not.toBe(first.at);
+    expect(s.messages.length).toBe(msgs); // 바뀐 것이 없으면 알림도 없다
+  });
+
+  it('관리자가 이미 배치한 뒤에 수가 바뀌면 다시 자동 배치하고, 바뀐 내용을 관리자가 볼 수 있다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    // 1공장 품질검사를 2명 줄여 보내고, 2공장 품질검사는 관리자가 2명 늘려 둔 상태
+    adminAction(s, NOW, { type: 'groupNeed', factoryId: 'f2', date: D, shift: 'day', group: 'W', need: cell(s, 1, 'W').count + 2 });
+    const have = cell(s, 0, 'W').count, short0 = cell(s, 1, 'W').diff;
+    expect(short0).toBe(-2);
+    const r = send(s, { day: { W: have - 2 } });
+    expect(r.replaced).toBe(true);
+    // 남게 된 1공장 사람이 모자라는 2공장으로 자동으로 간다
+    expect(cell(s, 1, 'W').diff).toBe(0);
+    expect(cell(s, 0, 'W').diff).toBe(0);
+    const moved = cell(s, 1, 'W').people.filter((p) => p.tag === 'support');
+    expect(moved).toHaveLength(2);
+    const change = sentOf(s).change;
+    expect(change).toContain('다시 자동 배치함');
+    expect(change).toContain('지원 보냄');
+    for (const p of moved) expect(change).toContain(`${p.name}(2공장 품질검사)`);
+    // 다시 늘려 보내면 보냈던 지원이 돌아온다
+    const back = send(s, { day: { W: have } });
+    expect(back.replaced).toBe(true);
+    expect(cell(s, 0, 'W').count).toBe(have);
+    expect(sentOf(s).change).toContain('지원 되돌림');
+    expect(sentOf(s).change).toContain('아직 2명 부족');
+  });
+
+  it('지난 날짜와 빈 값은 받지 않는다', () => {
+    const s = seedRaw();
+    expect(() => send(s, { day: { W: 5 } }, addDays(D, -2))).toThrow('지난 날짜');
+    expect(() => send(s, {})).toThrow('보낼 인원수를 입력하세요');
+    send(s, { day: { W: 5 } }, addDays(D, 3)); // 앞날은 미리 보낼 수 있다
+    expect(groupNeed(s, 'f1', addDays(D, 3), 'day', 'W')).toBe(5);
+    expect(form(s, addDays(D, 3)).shifts[0].sentAt).toBeTruthy();
   });
 });
 

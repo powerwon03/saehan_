@@ -522,7 +522,29 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     depts, outsourcing, agencies: s.settings.agencies,
     // 엑셀 양식 맨 아래 공지사항(따로 정해 두지 않았으면 화면에서 기본 두 줄을 쓴다)
     notice: s.settings.formNotice ?? null,
+    // 반장이 보낸 필요 인원(부서별): 보낸 시각과 마지막으로 바뀐 내용. 아직 안 보낸 부서는 at 이 null
+    sent: s.factories.map((f) => {
+      const x = s.settings.sentNeed?.[`${date}|${shift}|${f.id}`];
+      return { factoryId: f.id, factory: f.name, at: x?.at ?? null, changedAt: x?.changedAt ?? null, change: x?.change ?? '' };
+    }),
     pendingLeaves: alertsView(s, now).total,
+  };
+}
+
+// ───────────── 반장: 필요 인원 보내기 ─────────────
+
+/** 그 날짜의 주간 · 야간 필요 인원(지금 관리자 화면에 들어가 있는 수)과 반장이 보낸 기록 */
+export function needView(s: State, now: number, q: { factoryId?: string; date?: string }) {
+  const def = defaultBoard(s, now);
+  const date = isDate(q.date) ? q.date : def.date;
+  const factory = ix(s).factory.get(q.factoryId ?? '') ?? s.factories[0];
+  return {
+    factoryId: factory.id, factory: factory.name, date,
+    shifts: (['day', 'night'] as Shift[]).map((shift) => ({
+      shift, times: shiftTimes(s, shift), placed: deptPlaced(s, date, shift),
+      sentAt: s.settings.sentNeed?.[`${date}|${shift}|${factory.id}`]?.at ?? null,
+      groups: GROUPS.map((group) => ({ group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group], need: groupNeed(s, factory.id, date, shift, group) })),
+    })),
   };
 }
 

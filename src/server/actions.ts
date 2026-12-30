@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, cancelOutsource, confirmBoard, decideLeave, fillOutsource, FlowError, giveRest, outsourceGroup, outsourceShortAll, placeForAbsence,
-  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine,
+  placeGroup, placeManual, placeOutsource, pruneSettings, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -433,6 +433,24 @@ function runAdmin(s: State, now: number, a: A): unknown {
       const r = requestGroup(s, { ...slot(), group: groupOf(a.group) }, ids, now);
       if (!r.sent) throw new FlowError('요청을 보낼 수 있는 사람이 없습니다.');
       return { sent: r.sent };
+    }
+    // 반장: 그 날짜의 주간 · 야간에 필요한 인원수를 관리자에게 보낸다. 보낸 수가 「배치」의 필요 인원이 된다
+    case 'sendNeed': {
+      const factoryId = factoryOf(s, a.factoryId);
+      const date = dateOf(a.date);
+      // 어제 야간은 오늘 새벽까지 이어지므로 하루 전까지는 받는다
+      if (date < addDays(seoul(now).date, -1)) throw new FlowError('지난 날짜의 인원수는 보낼 수 없습니다.');
+      const by = (a.shifts ?? {}) as A;
+      const done: { changed: number; replaced: boolean }[] = [];
+      for (const shift of ['day', 'night'] as Shift[]) {
+        const v = by[shift] as A | undefined;
+        if (!v || typeof v !== 'object') continue;
+        const need: Partial<Record<Group, number>> = {};
+        for (const g of ['M', 'W', 'F'] as Group[]) if (v[g] !== undefined && v[g] !== null && v[g] !== '') need[g] = int(v[g], 0, 99);
+        if (Object.keys(need).length) done.push(sendNeed(s, { factoryId, date, shift, need }, now));
+      }
+      if (!done.length) throw new FlowError('보낼 인원수를 입력하세요.');
+      return { changed: done.reduce((n, x) => n + x.changed, 0), replaced: done.some((x) => x.replaced) };
     }
     case 'groupNeed': {
       const o = slot();

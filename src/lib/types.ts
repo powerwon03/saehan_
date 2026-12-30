@@ -207,6 +207,11 @@ export interface Settings {
   blockOverHours: boolean;
   /** 「부서별 근무자 배치」 엑셀 양식 맨 아래 공지사항 줄(연락처 등). 없으면 기본 두 줄 */
   formNotice?: string[];
+  /**
+   * 반장이 관리자에게 보낸 필요 인원의 기록. `날짜|교대|공장id` → 보낸 시각, 마지막으로 수가 바뀐 시각과 내용.
+   * 수 자체는 needOverrides 의 부서 단위 값(`grp:공장:구분`)으로 들어간다.
+   */
+  sentNeed?: Record<string, { at: string; changedAt?: string; change?: string }>;
   /** 그 교대에만 쓰는 필요 인원. `날짜|교대|자리id` → 인원. 자리id 가 `grp:공장:구분` 이면 부서 단위 */
   needOverrides: Record<string, number>;
   /**

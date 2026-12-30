@@ -65,8 +65,8 @@ describe('로그인', () => {
   });
 
   it('반장은 「라인 배치」 화면과 그 동작만 할 수 있다', () => {
-    expect([...LEADER_VIEWS].sort()).toEqual(['alerts', 'board']);
-    for (const type of ['confirm', 'setPlan', 'toLine', 'offLine', 'absence', 'cancelAbsence']) {
+    expect([...LEADER_VIEWS].sort()).toEqual(['alerts', 'board', 'need']); // need = 인원수 보내기 창
+    for (const type of ['sendNeed', 'confirm', 'setPlan', 'toLine', 'offLine', 'absence', 'cancelAbsence']) {
       expect(leaderCan({ type, date: '2026-01-05' })).toBe(true);
     }
     // 자동 배치 · 명단 밖의 사람 넣기 · 쉬는 사람에게 요청 · 아웃소싱은 관리자의 일이다

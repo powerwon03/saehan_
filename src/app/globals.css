@@ -397,3 +397,23 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .folded strong{margin-right:4px}
 .folded .slot{color:var(--text-2)}
 .folded-hint{flex-basis:100%;font-size:12px}
+/* 반장: 인원수 보내기 창 */
+.need-date{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:13px}
+.need-date input{padding:5px 8px;border-radius:8px;border:1px solid var(--border);font:inherit}
+.need-form{display:flex;flex-direction:column;gap:10px}
+.need-shift{border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.need-shift-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:13px}
+.need-shift-head strong{font-size:16px}
+.need-inputs{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
+.need-inputs label{display:inline-flex;gap:6px;align-items:center;font-size:14px;font-weight:600}
+.need-inputs input{width:64px;padding:8px 6px;border-radius:8px;border:1px solid var(--border);font:inherit;font-size:18px;font-weight:800;text-align:center}
+.need-inputs label.changed input{border-color:var(--navy);background:var(--navy-soft)}
+.need-name{display:inline-flex;align-items:center;gap:4px}
+.need-total{margin-left:auto;font-size:14px;color:var(--text-2)}
+.need-total strong{font-size:18px;color:var(--text)}
+.need-warn{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fdf1d8;color:#6b4e00;font-size:13px;font-weight:600}
+/* 관리자 「배치」: 반장이 보낸 필요 인원 */
+.sent-need{margin-bottom:14px;padding:12px 16px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.sent-row{display:flex;gap:10px;align-items:baseline}
+.sent-f{flex:0 0 auto;min-width:64px;font-weight:700}
+.sent-change{margin-left:8px;color:var(--text);font-weight:600}

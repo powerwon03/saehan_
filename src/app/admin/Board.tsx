@@ -1,5 +1,6 @@
 'use client';
-// 라인 배치(반장): 관리자가 먼저 「배치」에서 부서별로 정해 준 명단을 받아, 누가 어느 라인에 설지 손으로 정한다.
+// 라인 배치(반장): 먼저 「인원수 보내기」로 그 날짜의 주간 · 야간에 필요한 인원수를 관리자에게 보낸다(생산 배대를 보고 정한 수).
+// 관리자가 그 수에 맞춰 「배치」에서 부서별로 정해 준 명단을 받아, 누가 어느 라인에 설지 손으로 정한다.
 // 공장·교대·날짜 선택, 요약, 관리자가 준 명단(라인 미정), 라인별 생산 제품과 배치, 확정, 결근 등 등록.
 // 안 쓰는 라인은 「접기」로 접어 둔다(필요 인원에서 빠진다). 아래 「접어 둔 라인」에서 누르면 다시 펼쳐진다.
 // 자동 배치 · 쉬는 사람에게 요청 · 아웃소싱 요청은 관리자의 일이라 여기에 없다.
@@ -13,6 +14,11 @@ const hhmm = (isoStr: string) => new Date(Date.parse(isoStr) + 9 * 3600000).toIS
 const EXCEPTIONS: [string, string][] = [['absent', '결근'], ['sick', '병가'], ['early', '조퇴'], ['late', '지각']];
 const ORDER: Record<string, number> = { failed: 0, decided: 1, 'in-progress': 2, 'pre-board': 2, resolved: 3 };
 const TAG: Record<string, string> = { sub: '대체', support: '지원' };
+/** 보낸 시각: 12/30 08:12 */
+const sentWhen = (isoStr: string) => {
+  const k = new Date(Date.parse(isoStr) + 9 * 3600000).toISOString();
+  return `${md(k.slice(0, 10))} ${k.slice(11, 16)}`;
+};
 
 async function copyText(text: string) {
   try {
@@ -36,6 +42,7 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
   const [q, setQ] = useState<{ factory?: string; date?: string; shift?: string } | null>(null);
   const [d, setD] = useState<Any>(null);
   const [pick, setPick] = useState<Any>(null);
+  const [needOpen, setNeedOpen] = useState(false);
 
   const started = useRef(false);
   useEffect(() => {
@@ -126,6 +133,7 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
         <button className="btn btn-sm" onClick={() => sel({ date: addDays(d.date, 1) })}>다음 날</button>
         <span className="muted" style={{ fontSize: 13 }}>{d.times.start}~{d.times.end}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button className="btn btn-sm btn-primary" onClick={() => setNeedOpen(true)} title="이 날짜의 주간 · 야간에 필요한 인원수를 관리자에게 보냅니다">인원수 보내기</button>
           <button className="btn btn-sm" disabled={!d.hasAssignments}
             onClick={async () => say((await copyText(boardText())) ? '배치표를 복사했습니다. 메신저나 문자에 붙여 넣으세요.' : '복사하지 못했습니다.')}>배치표 복사</button>
         </span>
@@ -253,6 +261,7 @@ export default function Board({ act, refresh, say, onPending }: TabProps & { onP
       )}
 
       {pick && <PickDialog d={d} pick={pick} roster={roster} lines={lines} act={act} onClose={() => setPick(null)} />}
+      {needOpen && <NeedDialog factoryId={d.factoryId} date={d.date} act={act} say={say} onClose={() => setNeedOpen(false)} />}
     </div>
   );
 }
@@ -283,6 +292,95 @@ function AbsenceCard({ a, act }: { a: Any; act: TabProps['act'] }) {
 }
 
 /** 명단의 이름 · 라인의 이름 · 빈자리를 눌렀을 때 뜨는 창 */
+/**
+ * 인원수 보내기(반장): 날짜를 고르고 주간 · 야간에 필요한 인원수를 적어 관리자에게 보낸다.
+ * 보낸 수가 관리자 「배치」 화면의 필요 인원이 된다. 몇 번이든 고쳐서 다시 보낼 수 있다.
+ */
+function NeedDialog({ factoryId, date: date0, act, say, onClose }: {
+  factoryId: string; date: string; act: TabProps['act']; say: TabProps['say']; onClose: () => void;
+}) {
+  const [date, setDate] = useState(date0);
+  const [v, setV] = useState<Any>(null);
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setV(null);
+    get(`/api/admin/need?${qs({ factory: factoryId, date })}`).then((r) => {
+      if (!live) return;
+      setV(r);
+      setForm(Object.fromEntries(r.shifts.flatMap((x: Any) => x.groups.map((g: Any) => [`${x.shift}|${g.group}`, String(g.need)]))));
+    }).catch((e) => say((e as Error).message, true));
+    return () => { live = false; };
+  }, [factoryId, date, say]);
+
+  const num = (k: string) => Math.min(99, Math.max(0, parseInt(form[k] ?? '', 10) || 0));
+  const changedIn = (x: Any) => x.groups.some((g: Any) => num(`${x.shift}|${g.group}`) !== g.need);
+  const rerun = !!v && v.shifts.some((x: Any) => x.placed && changedIn(x));
+  const send = async () => {
+    if (!v || busy) return;
+    setBusy(true);
+    const shifts = Object.fromEntries(v.shifts.map((x: Any) => [x.shift, Object.fromEntries(x.groups.map((g: Any) => [g.group, num(`${x.shift}|${g.group}`)]))]));
+    const r = await act({ type: 'sendNeed', factoryId, date, shifts });
+    setBusy(false);
+    if (!r) return;
+    say(r.replaced ? '관리자에게 보냈습니다. 이미 배치한 교대는 바뀐 수에 맞춰 다시 배치됐습니다.' : '관리자에게 보냈습니다.');
+    onClose();
+  };
+
+  return (
+    <div className="popover" onClick={onClose}>
+      <div className="card fit" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-x" aria-label="닫기" onClick={onClose}>×</button>
+        <h3 style={{ marginBottom: 6 }}>인원수 보내기 <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>{v?.factory}</span></h3>
+        <p className="muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
+          날짜를 고르고 주간 · 야간에 필요한 인원수를 적어 보내면 관리자 「배치」 화면의 필요 인원이 됩니다. 몇 번이든 고쳐서 다시 보낼 수 있습니다.
+        </p>
+        <div className="need-date">
+          <button className="btn btn-sm" onClick={() => setDate(addDays(date, -1))}>이전 날</button>
+          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="인원수를 보낼 날짜" />
+          <button className="btn btn-sm" onClick={() => setDate(addDays(date, 1))}>다음 날</button>
+          <span className="muted">{md(date)} ({WEEKDAY[dow(date)]})</span>
+        </div>
+        {!v ? <div className="muted rec-empty">불러오는 중…</div> : (
+          <div className="need-form fit-scroll">
+            {v.shifts.map((x: Any) => (
+              <div key={x.shift} className="need-shift">
+                <div className="need-shift-head">
+                  <strong>{x.shift === 'day' ? '주간' : '야간'}</strong>
+                  <span className="muted">{x.times.start}~{x.times.end}</span>
+                  <span className={`badge ${x.sentAt ? 'badge-ok' : ''}`}>{x.sentAt ? `${sentWhen(x.sentAt)} 보냄` : '아직 안 보냄'}</span>
+                  {x.placed && <span className="badge badge-wait">관리자 배치함</span>}
+                </div>
+                <div className="need-inputs">
+                  {x.groups.map((g: Any) => {
+                    const k = `${x.shift}|${g.group}`;
+                    return (
+                      <label key={g.group} className={num(k) !== g.need ? 'changed' : ''}>
+                        <span className="need-name">{g.gender && <span className={`gtag g-${g.group}`}>{g.gender}</span>}{g.label}</span>
+                        <input type="number" inputMode="numeric" min={0} max={99} value={form[k] ?? ''}
+                          aria-label={`${x.shift === 'day' ? '주간' : '야간'} ${g.label} 필요 인원`}
+                          onFocus={(e) => e.target.select()} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+                        <span>명</span>
+                      </label>
+                    );
+                  })}
+                  <div className="need-total">합계 <strong>{x.groups.reduce((n: number, g: Any) => n + num(`${x.shift}|${g.group}`), 0)}</strong>명</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {rerun && <p className="need-warn">관리자가 이미 배치한 교대의 수가 바뀝니다. 보내면 바뀐 수에 맞춰 자동으로 다시 배치되고, 바뀐 내용이 관리자 화면에 나옵니다.</p>}
+        <div style={{ marginTop: 12 }}>
+          <button className="btn btn-primary" style={{ minHeight: 44, width: '100%' }} disabled={!v || busy} onClick={send}>관리자에게 보내기</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PickDialog({ d, pick, roster, lines, act, onClose }: {
   d: Any; pick: Any; roster: Any[]; lines: Any[]; act: TabProps['act']; onClose: () => void;
 }) {

@@ -27,6 +27,12 @@ async function copyText(text: string) {
   }
 }
 
+/** 보낸 시각: 12/30 08:12 */
+const sentWhen = (isoStr: string) => {
+  const k = new Date(Date.parse(isoStr) + 9 * 3600000).toISOString();
+  return `${md(k.slice(0, 10))} ${k.slice(11, 16)}`;
+};
+
 export default function Dept({ act, refresh, say, onPending }: TabProps & { onPending: (n: number) => void }) {
   const [q, setQ] = useState<{ date?: string; shift?: string } | null>(null);
   const [d, setD] = useState<Any>(null);
@@ -59,6 +65,13 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
     }
   }, [q, say, onPending]);
   useEffect(() => { load(); }, [load, refresh]);
+  // 반장이 인원수를 보내면(다시 자동 배치 포함) 열어 둔 화면에도 곧 보이게 한다
+  const reload = useRef<() => void>(() => {});
+  useEffect(() => { reload.current = () => { void load(); }; }, [load]);
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) reload.current(); }, 20000);
+    return () => clearInterval(t);
+  }, []);
 
   if (!d) return <div className="loading">불러오는 중…</div>;
 
@@ -152,6 +165,24 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
           ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다. 어느 라인에 설지는 반장이 정합니다.'
           : '「자동 배치」를 누르면 이 교대에 나오는 사람이 부서별 필요 인원에 맞춰 들어갑니다. 남는 부서의 사람은 모자라는 부서로 보냅니다. 그 뒤에 반장이 라인을 정할 수 있습니다.'}
       </p>
+
+      {/* 반장이 보낸 필요 인원: 언제 보냈는지, 마지막으로 무엇이 바뀌었는지 */}
+      {d.sent.some((x: Any) => x.at) ? (
+        <div className="card sent-need">
+          <strong>반장이 보낸 필요 인원</strong>
+          {d.sent.map((x: Any) => (
+            <div key={x.factoryId} className="sent-row">
+              <span className="sent-f">{x.factory}</span>
+              {x.at ? (
+                <span>
+                  <span className="badge badge-ok">{sentWhen(x.at)} 보냄</span>
+                  {x.change && <span className="sent-change">{sentWhen(x.changedAt)} 바뀜 · {x.change}</span>}
+                </span>
+              ) : <span className="muted">아직 안 보냄</span>}
+            </div>
+          ))}
+        </div>
+      ) : <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>반장이 아직 이 교대의 필요 인원을 보내지 않았습니다.</p>}
 
       {d.depts.map((dep: Any) => (
         <table key={dep.factoryId} className="grid dept" style={{ marginBottom: 14 }}>

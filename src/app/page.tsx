@@ -17,7 +17,7 @@ interface Acc {
 const DEMO_PW = '1234';
 const ACCOUNTS: Acc[] = [
   { id: 'admin', password: DEMO_PW, kind: 'admin', role: 'admin', title: '관리자', desc: '부서별 배치, 부족 인원 채우기, 휴무 부여' },
-  { id: 'leader', password: DEMO_PW, kind: 'leader', role: 'leader', title: '반장', desc: '라인 배치: 어느 라인에 설지 정하기' },
+  { id: 'leader', password: DEMO_PW, kind: 'leader', role: 'leader', title: '반장', desc: '필요 인원수 보내기, 라인 배치: 어느 라인에 설지 정하기' },
   { id: 'worker1', password: DEMO_PW, kind: 'worker', role: 'working', title: '오늘 근무', desc: '「오늘 못 나와요」 결근 신고' },
   { id: 'worker2', password: DEMO_PW, kind: 'worker', role: 'sub1', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },
   { id: 'worker3', password: DEMO_PW, kind: 'worker', role: 'sub2', title: '오늘 휴무', desc: '대체 요청을 받고 수락' },

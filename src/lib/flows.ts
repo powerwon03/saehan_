@@ -4,11 +4,11 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs,
   outGender, outId, outInfo, planAssign, recommendAgency, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
-import { KIND_LABEL, SHIFT_LABEL } from './labels';
+import { GROUP_LABEL, KIND_LABEL, SHIFT_LABEL, md } from './labels';
 
 export class FlowError extends Error {}
 
@@ -424,6 +424,59 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
   };
 }
 
+/**
+ * 반장이 그 날짜 · 교대에 필요한 인원수를 관리자에게 보낸다(생산 배대를 보고 정한 수).
+ * 보낸 수가 관리자 「배치」 화면의 부서 필요 인원이 된다. 몇 번이든 다시 보낼 수 있다.
+ * 관리자가 이미 자동 배치한 교대면 바뀐 수에 맞춰 다시 자동 배치하고, 바뀐 내용을 남겨 관리자가 볼 수 있게 한다.
+ */
+export function sendNeed(
+  s: State, o: { factoryId: string; date: string; shift: Shift; need: Partial<Record<Group, number>> }, now: number,
+) {
+  const factory = ix(s).factory.get(o.factoryId);
+  if (!factory) throw new FlowError('부서를 확인하세요.');
+  const groups = (['M', 'W', 'F'] as Group[]).filter((g) => o.need[g] !== undefined);
+  const before = new Map(groups.map((g) => [g, groupNeed(s, o.factoryId, o.date, o.shift, g)]));
+  const overrides = { ...(s.settings.needOverrides ?? {}) };
+  for (const g of groups) overrides[`${o.date}|${o.shift}|${grpId(o.factoryId, g)}`] = o.need[g]!;
+  s.settings.needOverrides = overrides;
+
+  const changed = groups.filter((g) => before.get(g) !== o.need[g]);
+  const parts = [changed.map((g) => `${GROUP_LABEL[g]} ${before.get(g)}→${o.need[g]}명`).join(', ')];
+  let replaced = false;
+  if (changed.length && deptPlaced(s, o.date, o.shift)) {
+    // 이미 자동 배치한 교대: 바뀐 수에 맞춰 다시 맞추고, 누가 새로 가고 누가 돌아왔는지 적는다
+    const autos = () => new Map(s.assignments
+      .filter((a) => a.date === o.date && a.shift === o.shift && isGrp(a.postId) && a.reason === AUTO_SUPPORT)
+      .map((a) => [`${a.personId}|${a.postId}`, a] as const));
+    const name = (a: Assignment) => ix(s).person.get(a.personId)?.name ?? '';
+    const where = (a: Assignment) => `${ix(s).factory.get(a.factoryId)?.name ?? ''} ${GROUP_LABEL[grpInfo(a.postId).group]}`;
+    const was = autos();
+    const r = autoDept(s, o.date, o.shift, now);
+    const is = autos();
+    const went = [...is].filter(([k]) => !was.has(k)).map(([, a]) => `${name(a)}(${where(a)})`);
+    const back = [...was].filter(([k]) => !is.has(k)).map(([, a]) => name(a));
+    const spare = s.factories.reduce((n, f) => n + (['W', 'M'] as Group[]).reduce((m, g) =>
+      m + Math.max(0, groupMembers(s, f.id, o.date, o.shift, g).count - groupNeed(s, f.id, o.date, o.shift, g)), 0), 0);
+    parts.push('다시 자동 배치함');
+    if (went.length) parts.push(`지원 보냄: ${went.join(', ')}`);
+    if (back.length) parts.push(`지원 되돌림: ${back.join(', ')}`);
+    if (r.short) parts.push(`아직 ${r.short}명 부족`);
+    if (spare) parts.push(`${spare}명 여유`);
+    replaced = true;
+  }
+  const key = `${o.date}|${o.shift}|${o.factoryId}`;
+  const prev = s.settings.sentNeed?.[key];
+  const change = changed.length ? parts.join(' · ') : '';
+  s.settings.sentNeed = {
+    ...(s.settings.sentNeed ?? {}),
+    [key]: changed.length ? { at: iso(now), changedAt: iso(now), change } : { ...prev, at: iso(now) },
+  };
+  if (changed.length || !prev) {
+    notify(s, null, `${factory.name} ${md(o.date)} ${SHIFT_LABEL[o.shift]} 반장이 보낸 필요 인원: ${change || '지금 수 그대로'}`, 'admin', now);
+  }
+  return { changed: changed.length, replaced, change };
+}
+
 // ───────────── 부서 단위 배치(관리자) ─────────────
 // 관리자는 사람을 부서 · 구분까지만 넣는다. 어느 라인에 설지는 반장이 「라인 배치」에서 정한다.
 
@@ -639,6 +692,7 @@ export function pruneSettings(s: State, today: string) {
   if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
   if (Object.keys(st.avail ?? {}).some((k) => k < addDays(today, -1))) st.avail = keep(st.avail, (k) => k, addDays(today, -1));
   if (Object.keys(st.deptDone ?? {}).some((k) => k.slice(0, 10) < old)) st.deptDone = keep(st.deptDone, (k) => k.slice(0, 10), old);
+  if (Object.keys(st.sentNeed ?? {}).some((k) => k.slice(0, 10) < old)) st.sentNeed = keep(st.sentNeed, (k) => k.slice(0, 10), old);
   if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);
 }
 
