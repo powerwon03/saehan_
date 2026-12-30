@@ -207,7 +207,14 @@ export function needs(s: State, factoryId: string, date: string, shift: Shift): 
 /** 부서 · 구분의 정원(한 교대 기준). 정해 두지 않았으면 undefined */
 export const groupQuota = (s: State, factoryId: string, group: Group): number | undefined => s.settings.groupQuota?.[`${factoryId}|${group}`];
 
-/** 부서 · 구분의 필요 인원: 관리자가 그 교대에 직접 정한 값 → 정원 → 그 구분에 드는 라인·자리의 합 */
+/**
+ * 그 교대의 필요 인원이 정해졌는지: 반장이 보냈거나 관리자가 직접 정한 값이 있을 때만 true.
+ * 정원(티오)은 자리 수일 뿐 그날 필요한 수가 아니므로, 정해지기 전에는 부족 · 여유를 따지지 않는다.
+ */
+export const needSet = (s: State, factoryId: string, date: string, shift: Shift, group: Group) =>
+  needOverride(s, date, shift, grpId(factoryId, group)) !== undefined;
+
+/** 부서 · 구분의 필요 인원: 그 교대에 정한 값(반장이 보낸 수 · 관리자가 고친 수) → 없으면 정원(티오) → 그 구분에 드는 라인·자리의 합 */
 export function groupNeed(s: State, factoryId: string, date: string, shift: Shift, group: Group): number {
   const over = needOverride(s, date, shift, grpId(factoryId, group));
   if (over !== undefined) return over;
@@ -235,7 +242,9 @@ export function needRow(s: State, factoryId: string, date: string, shift: Shift,
   if (isGrp(postId)) {
     const { group } = grpInfo(postId);
     const post = ix(s).post.get(postId)!;
-    return { post, productId: null, status: 'run', inherited: true, stopped: false, need: groupNeed(s, factoryId, date, shift, group), gender: group === 'W' ? 'F' : '' };
+    // 필요 인원이 아직 정해지지 않은 교대는 0 으로 둔다(모자란다고 보지 않는다)
+    const need = needSet(s, factoryId, date, shift, group) ? groupNeed(s, factoryId, date, shift, group) : 0;
+    return { post, productId: null, status: 'run', inherited: true, stopped: false, need, gender: group === 'W' ? 'F' : '' };
   }
   return needs(s, factoryId, date, shift).find((r) => r.post.id === postId);
 }

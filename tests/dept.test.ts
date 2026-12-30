@@ -11,7 +11,7 @@ import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
 import { alertsView, boardView, deptView, evalView, leavesView, needView, workerView } from '@/server/views';
 import { leaderCan } from '@/server/roles';
-import { md } from '@/lib/labels';
+import { deptShort, md } from '@/lib/labels';
 
 // 2025-04-28(월): 1공장 A조 주간 · B조 야간 · C조 휴무
 const D = '2025-04-28';
@@ -44,15 +44,22 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     const f1 = v.depts[0];
     expect(f1.groups.map((g) => g.group)).toEqual(['M', 'W']); // 반장 · OP 는 변동이 없어 배치에서 뺀다
     for (const g of f1.groups) {
-      expect(g.need).toBe(groupNeed(s, 'f1', D, 'day', g.group));
+      // 반장이 보내기 전에는 필요 인원이 없다(정원 · 라인 합계는 티오일 뿐이다). 부족 · 여유도 따지지 않는다
+      expect(g).toMatchObject({ set: false, need: 0, diff: 0 });
       expect(g.count).toBe(groupMembers(s, 'f1', D, 'day', g.group).count);
-      expect(g.diff).toBe(g.count - g.need);
       expect(g.people.every((p) => !p.line && !p.tag)).toBe(true); // 아직 라인도 대체도 없다
     }
     // 품질검사는 A조 검사원, BOX&운반은 A조 운반 · BOX
     const w = f1.groups.find((g) => g.group === 'W')!;
     expect(w.people.every((p) => ix(s).person.get(p.personId)!.role === '검사원' && p.crew === 'A')).toBe(true);
     expect(v.summary.present).toBe(v.depts.flatMap((d) => d.groups).reduce((n, g) => n + g.count, 0));
+    expect(v.summary).toMatchObject({ need: 0, short: 0, spare: 0, unset: 4, groups: 4 });
+    // 수를 정한 곳만 필요 · 부족 · 여유를 센다
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: w.count + 2 });
+    const v2 = deptView(s, NOW, { date: D, shift: 'day' });
+    expect(v2.depts[0].groups.find((g) => g.group === 'W')).toMatchObject({ set: true, need: w.count + 2, diff: -2 });
+    expect(v2.summary).toMatchObject({ need: w.count + 2, short: 2, spare: 0, unset: 3 });
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: '' });
     expect(s.assignments).toHaveLength(0); // 화면을 봤다고 배치가 생기지는 않는다
   });
 
@@ -68,7 +75,7 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     expect(groupNeed(s, 'f1', D, 'day', 'W')).toBe(base);
   });
 
-  it('부서 정원을 정해 두면 날마다 그 숫자가 필요 인원이 되고, 그 교대에만 바꾼 값이 먼저다', () => {
+  it('부서 정원(티오)은 자리 수일 뿐이고, 배치 화면의 필요 인원은 그 교대에 정한 값만 쓴다', () => {
     const s = seedDemo();
     const base = groupNeed(s, 'f1', D, 'day', 'W');
     adminAction(s, NOW, { type: 'groupQuota', factoryId: 'f1', group: 'W', need: base + 4 });
@@ -81,11 +88,11 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
     // 라인별 필요 인원(반장의 라인 배치)은 정원과 따로다
     expect(needs(s, 'f1', D, 'day').map((r) => r.need)).toEqual(needs(seedDemo(), 'f1', D, 'day').map((r) => r.need));
     let g = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
-    expect(g).toMatchObject({ need: base + 4, base: base + 4, quota: true, overridden: false });
+    expect(g).toMatchObject({ set: false, need: 0, diff: 0, base: base + 4, quota: true, overridden: false });
     // 그 교대에만 바꾼 값이 정원보다 먼저다
     adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: 1 });
     g = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
-    expect(g).toMatchObject({ need: 1, base: base + 4, quota: true, overridden: true });
+    expect(g).toMatchObject({ set: true, need: 1, base: base + 4, quota: true, overridden: true });
     expect(groupNeed(s, 'f1', addDays(D, 1), 'day', 'W')).toBe(base + 4);
     // 0명도 정원이다. 비우면 라인 합계로 돌아간다
     adminAction(s, NOW, { type: 'groupQuota', factoryId: 'f1', group: 'F', need: 0 });
@@ -188,8 +195,10 @@ describe('부서별 배치 화면(관리자는 부서까지만 정한다)', () =
 describe('인원이 남는 날: 휴무 부여', () => {
   it('쉬게 한 사람은 그 교대에서 빠지고, 근무자 화면에 쉬는 날로 보이며, 출근율에서 빠진다', () => {
     const s = seedDemo();
+    // 반장이 보낸 수가 그 조 인원보다 2명 적다
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: groupMembers(s, 'f1', D, 'day', 'W').count - 2 } } });
     const g0 = deptView(s, NOW, { date: D, shift: 'day' }).depts[0].groups.find((x) => x.group === 'W')!;
-    expect(g0.diff).toBeGreaterThan(0);
+    expect(g0.diff).toBe(2);
     // 이번 달에 많이 일한 사람부터 보여 줄 수 있게 근무일수가 함께 온다
     expect(g0.people.every((p) => typeof p.monthDays === 'number')).toBe(true);
     const p = g0.people[0];
@@ -621,7 +630,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
   const sentOf = (s: State, dep = 0) => deptView(s, NOW, { date: D, shift: 'day' }).sent[dep];
   const send = (s: State, shifts: Record<string, Record<string, number>>, date = D) => adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date, shifts }) as { changed: number; replaced: boolean };
 
-  it('입력 창에는 그 날짜의 주간 · 야간 필요 인원이 지금 값으로 채워져 나온다', () => {
+  it('입력 창은 보내기 전에는 비어 있고, 보낸 뒤에는 보낸 값으로 채워져 나온다', () => {
     const s = seedRaw();
     const v = form(s);
     expect(v).toMatchObject({ factoryId: 'f1', factory: '1공장', date: D });
@@ -629,7 +638,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     for (const x of v.shifts) {
       expect(x).toMatchObject({ sentAt: null, placed: false });
       expect(x.groups.map((g) => g.group)).toEqual(['M', 'W']); // 반장 · OP 는 적지 않는다
-      for (const g of x.groups) expect(g.need).toBe(groupNeed(s, 'f1', D, x.shift, g.group));
+      for (const g of x.groups) expect(g.need).toBeNull(); // 정원(티오)을 채워 보여 주지 않는다
     }
     // 반장 계정으로 볼 수 있고 보낼 수 있다
     expect(leaderCan({ type: 'sendNeed', factoryId: 'f1', date: D, shifts: {} })).toBe(true);
@@ -638,12 +647,13 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
 
   it('보내기 전에는 관리자 화면이 그대로이고, 보내면 필요 인원이 바뀌며 보낸 기록이 남는다', () => {
     const s = seedRaw();
-    const w0 = cell(s, 0, 'W').need, m0 = cell(s, 0, 'M').need;
+    const w0 = groupMembers(s, 'f1', D, 'day', 'W').count, m0 = groupMembers(s, 'f1', D, 'day', 'M').count; // 그 조 인원을 기준으로 보낸다
+    expect(cell(s, 0, 'W')).toMatchObject({ set: false, need: 0 });
     const f0 = groupNeed(s, 'f1', D, 'day', 'F');
     const night0 = groupNeed(s, 'f1', D, 'night', 'W');
     expect(sentOf(s)).toMatchObject({ factory: '1공장', at: null, fresh: false });
     const r = send(s, { day: { M: m0 + 1, W: w0 - 2, F: f0 + 5 }, night: { W: night0 } });
-    expect(r).toEqual({ changed: 2, replaced: false });
+    expect(r).toEqual({ changed: 3, replaced: false }); // 처음 보내는 수는 모두 새 수다(주간 2 + 야간 1)
     expect([cell(s, 0, 'M').need, cell(s, 0, 'W').need]).toEqual([m0 + 1, w0 - 2]);
     expect(groupNeed(s, 'f1', D, 'day', 'F')).toBe(f0); // 반장 · OP 수는 보내도 받지 않는다
     expect(cell(s, 0, 'W').overridden).toBe(true);
@@ -714,6 +724,29 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(cell(s, 1, 'W').diff).toBe(-2);
     expect(cell(s, 0, 'W').fresh).toBe(true); // 다시 바뀌면 표시도 다시 붙는다
     expect(s.messages.at(-1)!.body).toContain('반장이 필요 인원을 바꿨습니다');
+  });
+
+  it('반장이 안 보낸 곳은 모자란다고 보지 않는다: 결근해도 사람을 찾지 않고, 자동 배치도 건드리지 않는다', () => {
+    const s = seedRaw();
+    const who = groupMembers(s, 'f1', D, 'day', 'W').standby[0];
+    reportAbsence(s, { personId: who.id, date: D, shift: 'day', kind: 'absent', reportedBy: 'support' }, NOW);
+    expect(s.absences.some((a) => a.kind === 'short')).toBe(false);
+    expect(() => adminAction(s, NOW, { type: 'requestGroup', ...slot, group: 'W', personIds: ['x'] })).toThrow('모자라지 않습니다');
+    // 2공장만 보냈고 그 조 인원보다 2명 많다. 1공장은 안 보냈으니 남는 곳이 아니다
+    const have2 = groupMembers(s, 'f2', D, 'day', 'W').count;
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f2', date: D, shifts: { day: { W: have2 + 2 } } });
+    const r = adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' }) as { moved: number; short: number };
+    expect(r).toMatchObject({ moved: 0, short: 2 });
+    expect(cell(s, 0, 'W')).toMatchObject({ set: false, diff: 0 });
+    expect(cell(s, 1, 'W')).toMatchObject({ set: true, diff: -2 });
+    // 1공장도 보내면(1명 남게) 남는 사람이 2공장으로 지원 가고, 이름 뒤에 어느 부서 사람인지 붙는다
+    const have1 = groupMembers(s, 'f1', D, 'day', 'W').count;
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: have1 - 1 } } });
+    const moved = cell(s, 1, 'W').people.filter((p) => p.tag === 'support');
+    expect(moved).toHaveLength(1);
+    expect(moved[0].from).toBe('1'); // 1공장 → (1)
+    expect(cell(s, 1, 'W').people.filter((p) => !p.tag).every((p) => p.from === '')).toBe(true);
+    expect([deptShort('생산2팀'), deptShort('생산1팀 PET'), deptShort('생산1팀 PE'), deptShort('2공장'), deptShort('지원팀')]).toEqual(['2', 'PET', 'PE', '2', '지원팀']);
   });
 
   it('지난 날짜와 빈 값은 받지 않는다', () => {

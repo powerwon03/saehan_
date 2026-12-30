@@ -49,7 +49,7 @@ export default function Need({ act, refresh, say }: TabProps) {
       const key = `${r.factoryId}|${r.date}`;
       if (shown.current !== key) {
         shown.current = key;
-        setForm(Object.fromEntries(r.shifts.flatMap((x: Any) => x.groups.map((g: Any) => [`${x.shift}|${g.group}`, String(g.need)]))));
+        setForm(Object.fromEntries(r.shifts.flatMap((x: Any) => x.groups.map((g: Any) => [`${x.shift}|${g.group}`, g.need === null ? '' : String(g.need)]))));
       }
     } catch (e) {
       say((e as Error).message, true);
@@ -87,14 +87,17 @@ export default function Need({ act, refresh, say }: TabProps) {
 
   const sel = (patch: { factory?: string; date?: string }) => setQ({ factory: v.factoryId, date: v.date, ...patch });
   const num = (k: string) => Math.min(99, Math.max(0, parseInt(form[k] ?? '', 10) || 0));
-  const changedIn = (x: Any) => x.groups.some((g: Any) => num(`${x.shift}|${g.group}`) !== g.need);
+  // 아직 안 보낸 칸은 비어 있다. 빈칸은 보내지 않는다
+  const typed = (k: string) => (form[k] ?? '').trim() !== '';
+  const changedOne = (x: Any, g: Any) => { const k = `${x.shift}|${g.group}`; return typed(k) && num(k) !== g.need; };
+  const changedIn = (x: Any) => x.groups.some((g: Any) => changedOne(x, g));
   const rerun = v.shifts.some((x: Any) => x.placed && changedIn(x));
   const dirty = v.shifts.some(changedIn);
   const unsent = v.shifts.some((x: Any) => !x.sentAt);
   const send = async () => {
     if (busy) return;
     setBusy(true);
-    const shifts = Object.fromEntries(v.shifts.map((x: Any) => [x.shift, Object.fromEntries(x.groups.map((g: Any) => [g.group, num(`${x.shift}|${g.group}`)]))]));
+    const shifts = Object.fromEntries(v.shifts.map((x: Any) => [x.shift, Object.fromEntries(x.groups.filter((g: Any) => typed(`${x.shift}|${g.group}`)).map((g: Any) => [g.group, num(`${x.shift}|${g.group}`)]))]));
     const r = await act({ type: 'sendNeed', factoryId: v.factoryId, date: v.date, shifts });
     setBusy(false);
     if (!r) return;
@@ -176,9 +179,9 @@ export default function Need({ act, refresh, say }: TabProps) {
                 {x.groups.map((g: Any) => {
                   const k = `${x.shift}|${g.group}`;
                   return (
-                    <label key={g.group} className={num(k) !== g.need ? 'changed' : ''}>
+                    <label key={g.group} className={changedOne(x, g) ? 'changed' : ''}>
                       <span className="need-name">{g.gender && <span className={`gtag g-${g.group}`}>{g.gender}</span>}{g.label}</span>
-                      <input type="number" inputMode="numeric" min={0} max={99} value={form[k] ?? ''}
+                      <input type="number" inputMode="numeric" min={0} max={99} value={form[k] ?? ''} placeholder="-"
                         aria-label={`${x.shift === 'day' ? '주간' : '야간'} ${g.label} 필요 인원`}
                         onFocus={(e) => e.target.select()} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
                       <span>명</span>
@@ -190,7 +193,7 @@ export default function Need({ act, refresh, say }: TabProps) {
             </div>
           ))}
         </div>
-        {rerun && <p className="need-warn">관리자가 이미 배치한 교대의 수가 바뀝니다. 보내면 바뀐 수에 맞춰 자동으로 다시 배치되고, 바뀐 내용이 관리자 화면에 나옵니다.</p>}
+        {rerun && <p className="need-warn">관리자가 이미 배치한 교대의 수가 바뀝니다. 보내면 바뀐 수에 맞춰 자동으로 다시 배치됩니다.</p>}
         <div className="need-send">
           <button className="btn btn-primary" disabled={busy} onClick={send}>관리자에게 보내기</button>
           <span className="muted">

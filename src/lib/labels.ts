@@ -26,3 +26,12 @@ export const EXCUSED_LEAVE = ['병원', '경조사'];
 export const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 /** 11/22 */
 export const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+
+/**
+ * 다른 부서에서 지원 온 사람 이름 뒤에 붙이는 짧은 부서 표시. 「생산2팀」 → 2, 「생산1팀 PET」 → PET, 「1공장」 → 1
+ * (팀 번호 뒤에 이름이 더 있으면 그 이름을 쓴다: 같은 1팀인 PET · PE 를 가려야 한다)
+ */
+export const deptShort = (name: string) => {
+  const m = name.match(/(\d+)\s*(?:팀|공장)\s*(.*)$/);
+  return m ? m[2].trim() || m[1] : name;
+};

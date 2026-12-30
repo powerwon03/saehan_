@@ -4,7 +4,7 @@ import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoulMs } from './dates';
@@ -381,6 +381,7 @@ const AUTO_SUPPORT = '자동 배치(지원)';
  * 관리자의 「자동 배치」: 그 교대에 나오는 사람을 부서별 필요 인원에 맞춘다.
  *  ① 각자 자기 부서 · 구분에 넣는다(그 교대 정규 근무자).
  *  ② 사람이 남는 곳에서 모자라는 곳으로 보낸다(지원). 이번 달 근무일수가 적은 사람부터.
+ *     필요 인원이 정해진 곳끼리만 맞춘다(반장이 아직 안 보낸 곳은 건드리지 않는다).
  *     남자는 품질검사에 넣지 않고, 여자는 BOX&운반도 할 수 있다. 반장 · OP 는 옮기지 않는다.
  *  ③ 그래도 모자라면 그대로 「부족」으로 남긴다(관리자가 「사람 찾기」로 채운다).
  * 다시 누르면 앞서 자동으로 보낸 지원(아직 라인에 서지 않은 사람)을 되돌리고 새로 맞춘다.
@@ -395,7 +396,9 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
 
   type Cell = { factoryId: string; group: Group };
   const cells: Cell[] = s.factories.flatMap((f) => (['W', 'M'] as Group[]).map((group) => ({ factoryId: f.id, group })));
-  const lack = (c: Cell) => groupNeed(s, c.factoryId, date, shift, c.group) - groupMembers(s, c.factoryId, date, shift, c.group).count;
+  // 필요 인원이 아직 정해지지 않은 곳(반장이 안 보낸 곳)은 모자라지도 남지도 않는 것으로 본다
+  const lack = (c: Cell) => (needSet(s, c.factoryId, date, shift, c.group)
+    ? groupNeed(s, c.factoryId, date, shift, c.group) - groupMembers(s, c.factoryId, date, shift, c.group).count : 0);
   let moved = 0;
   // 품질검사(여)를 먼저 채운다: 보낼 수 있는 사람이 더 적다
   for (const target of [...cells.filter((c) => c.group === 'W'), ...cells.filter((c) => c.group === 'M')]) {
@@ -437,7 +440,8 @@ export function sendNeed(
   const factory = ix(s).factory.get(o.factoryId);
   if (!factory) throw new FlowError('부서를 확인하세요.');
   const groups = (['M', 'W', 'F'] as Group[]).filter((g) => o.need[g] !== undefined);
-  const before = new Map(groups.map((g) => [g, groupNeed(s, o.factoryId, o.date, o.shift, g)]));
+  // 처음 보내는 수는 모두 새 수다(그전에는 필요 인원이 정해져 있지 않았다)
+  const before = new Map(groups.map((g) => [g, needSet(s, o.factoryId, o.date, o.shift, g) ? groupNeed(s, o.factoryId, o.date, o.shift, g) : undefined]));
   const overrides = { ...(s.settings.needOverrides ?? {}) };
   for (const g of groups) overrides[`${o.date}|${o.shift}|${grpId(o.factoryId, g)}`] = o.need[g]!;
   s.settings.needOverrides = overrides;

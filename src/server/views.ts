@@ -1,12 +1,12 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
 import { addDays, addMonths, daysInMonth, dow, isDate, monthOf, planWeekOf, planWeekShifts, seoul, seoulMs } from '@/lib/dates';
-import { COMPANY_NAME, EXCUSED_LEAVE, GROUP_GENDER, GROUP_LABEL, KIND_SHORT, SHIFT_LABEL, WEEKDAY, md } from '@/lib/labels';
+import { COMPANY_NAME, EXCUSED_LEAVE, GROUP_GENDER, GROUP_LABEL, KIND_SHORT, SHIFT_LABEL, deptShort, WEEKDAY, md } from '@/lib/labels';
 import { pickDemoCast } from '@/lib/demo';
 
 const asShift = (v: unknown): Shift | null => (v === 'day' || v === 'night' ? v : null);
@@ -285,25 +285,29 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     // 반장 · OP 는 변동이 없어 배치 화면과 합계에서 뺀다
     const groups = PLACE_GROUPS.map((group) => {
       const m = groupMembers(s, f.id, date, shift, group);
-      const need = groupNeed(s, f.id, date, shift, group);
+      // 반장이 보냈거나 관리자가 정한 수가 있을 때만 필요 인원이 있다. 정원(티오)은 필요 인원으로 쓰지 않는다
+      const set = needSet(s, f.id, date, shift, group);
+      const need = set ? groupNeed(s, f.id, date, shift, group) : 0;
       const people = [
         ...m.assigned.map((a) => {
           const line = isGrp(a.postId) ? '' : I.post.get(a.postId)?.code ?? '';
           if (isOut(a.personId)) {
             const info = outInfo(s, a.personId);
-            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', tag: 'out', line, out: true, monthDays: 0, gender: '' };
+            return { key: a.id, personId: a.personId, assignmentId: a.id, name: info.name, company: info.agency?.name ?? '', crew: '', from: '', tag: 'out', line, out: true, monthDays: 0, gender: '' };
           }
           const p = I.person.get(a.personId);
           // 대체 = 쉬는 날 나온 사람, 지원 = 다른 부서 · 다른 구분에서 온 사람
           const tag = a.source === 'sub' ? 'sub' : p && (p.factoryId !== f.id || (isGrp(a.postId) && groupOfPerson(p) !== group)) ? 'support' : '';
           return {
             key: a.id, personId: a.personId, assignmentId: a.id, name: p?.name ?? '(삭제됨)', company: p?.affiliation ?? '', crew: p?.crew ?? '',
+            // 다른 부서에서 지원 온 사람은 어느 부서 사람인지 짧게 붙인다(생산2팀 → 2)
+            from: tag === 'support' && p && p.factoryId !== f.id ? deptShort(I.factory.get(p.factoryId)?.name ?? '') : '',
             tag, line, out: false, monthDays: p ? monthWorkDays(s, p, date) : 0, gender: p?.gender ?? '',
           };
         }),
         ...(placed ? m.standby : []).map((p) => ({
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
-          tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string,
+          from: '', tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string,
         })),
       ].sort((a, b) => Number(a.out) - Number(b.out) || Number(!!a.tag) - Number(!!b.tag) || a.name.localeCompare(b.name, 'ko'));
       const mine = abs.filter((a) => {
@@ -320,7 +324,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
         need, base: groupQuota(s, f.id, group) ?? rows.filter((r) => groupOfPost(r.post) === group).reduce((n, r) => n + r.need, 0),
         quota: groupQuota(s, f.id, group) !== undefined,
         overridden: needOverride(s, date, shift, grpId(f.id, group)) !== undefined,
-        count: people.length, diff: people.length - need, people, expected: m.count,
+        set, count: people.length, diff: set ? people.length - need : 0, people, expected: m.count,
         absent: mine.filter((a) => a.kind !== 'short').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((a) => ({
           id: a.id, personId: a.personId, name: name(a.personId), kind: a.kind, reportedBy: a.reportedBy, status: a.status,
           createdAt: a.createdAt, resolvedName: name(a.resolvedPersonId),
@@ -343,7 +347,11 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     date, shift, times, today: seoul(now).date, nowIso: new Date(now).toISOString(), clock: seoul(now).time,
     weekday: WEEKDAY[dow(date)],
     placed, expected: all.reduce((n, g) => n + g.expected, 0),
-    summary: { need, present, short: all.reduce((n, g) => n + Math.max(0, -g.diff), 0), spare: all.reduce((n, g) => n + Math.max(0, g.diff), 0) },
+    // unset = 필요 인원이 아직 정해지지 않은 구분 수(need · short · spare 는 정해진 곳만 센다)
+    summary: {
+      need, present, short: all.reduce((n, g) => n + Math.max(0, -g.diff), 0), spare: all.reduce((n, g) => n + Math.max(0, g.diff), 0),
+      unset: all.filter((g) => !g.set).length, groups: all.length,
+    },
     depts,
     // 엑셀 양식 맨 아래 공지사항(따로 정해 두지 않았으면 화면에서 기본 두 줄을 쓴다)
     notice: s.settings.formNotice ?? null,
@@ -369,7 +377,11 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
     shifts: (['day', 'night'] as Shift[]).map((shift) => ({
       shift, times: shiftTimes(s, shift), placed: deptPlaced(s, date, shift),
       sentAt: s.settings.sentNeed?.[`${date}|${shift}|${factory.id}`]?.at ?? null,
-      groups: PLACE_GROUPS.map((group) => ({ group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group], need: groupNeed(s, factory.id, date, shift, group) })),
+      // 아직 정해지지 않은 수는 null (정원을 채워 보여 주지 않는다)
+      groups: PLACE_GROUPS.map((group) => ({
+        group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
+        need: needSet(s, factory.id, date, shift, group) ? groupNeed(s, factory.id, date, shift, group) : null,
+      })),
     })),
   };
 }

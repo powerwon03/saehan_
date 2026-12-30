@@ -14,6 +14,8 @@ import { addDays } from '@/lib/dates';
 
 const EXCEPTIONS: [string, string][] = [['absent', '결근'], ['sick', '병가'], ['early', '조퇴'], ['late', '지각']];
 const WHY: Record<string, string> = { exp: '업무 경험', product: '같은 제품', avail: '출근 가능 표시' };
+/** 배치표 · 엑셀 양식에 적는 이름: 다른 부서에서 지원 온 사람은 「이름(2)」 */
+const nameOf = (p: Any) => (p.from ? `${p.name}(${p.from})` : p.name);
 const TAG: Record<string, string> = { sub: '대체', support: '지원', out: '일용직' };
 const REQ_TEXT: Record<string, string> = { sent: '응답 대기', declined: '거절', expired: '응답 없음' };
 
@@ -81,7 +83,10 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const minsLeft = (expiresAt: string) => Math.max(0, Math.ceil((Date.parse(expiresAt) - serverNow()) / 60000));
   const shiftText = d.shift === 'day' ? '주간' : '야간';
   const key = (factoryId: string) => ({ factoryId, date: d.date, shift: d.shift });
-  const { need, present, short, spare } = d.summary;
+  const { need, present, short, spare, unset, groups: groupCount } = d.summary;
+  const noNeed = unset === groupCount; // 반장이 아직 아무 곳도 안 보냈다
+  /** 그 구분에 지금 있는(배치 전이면 나올) 사람 수 */
+  const now = (g: Any) => (d.placed ? g.count : g.expected);
   const seen = () => act({ type: 'seenNeed', date: d.date, shift: d.shift });
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
 
@@ -89,7 +94,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const text = () => [
     `[${COMPANY_NAME}] 부서별 근무자 배치 · ${md(d.date)}(${d.weekday}) ${shiftText}근무 ${d.times.start}~${d.times.end}`,
     ...d.depts.flatMap((dep: Any) => dep.groups.map((g: Any) =>
-      `${dep.name} ${g.gender ? `${g.gender} ` : ''}${g.label} (${g.count}명): ${g.people.map((p: Any) => p.name).join(', ') || '-'}`)),
+      `${dep.name} ${g.gender ? `${g.gender} ` : ''}${g.label} (${g.count}명): ${g.people.map(nameOf).join(', ') || '-'}`)),
     `총인원 ${present}명`,
   ].join('\n');
 
@@ -104,7 +109,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
         date: x.date as string, shift: x.shift as 'day' | 'night',
         depts: x.depts.map((dep: Any) => ({
           name: dep.name as string,
-          groups: dep.groups.map((g: Any) => ({ group: g.group, gender: g.gender, label: g.label, count: g.count, diff: g.diff, names: g.people.map((p: Any) => p.name) })),
+          groups: dep.groups.map((g: Any) => ({ group: g.group, gender: g.gender, label: g.label, count: g.count, diff: g.diff, names: g.people.map(nameOf) })),
         })),
       });
       const next = d.shift === 'night' ? { date: addDays(d.date, 1), shift: 'day' } : { date: d.date, shift: 'night' };
@@ -145,11 +150,14 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
       </div>
 
       <div className="card big-summary" style={{ marginBottom: 14 }}>
-        <div><div className="label">필요</div><div className="n">{need}명</div></div>
+        <div>
+          <div className="label">필요{unset > 0 && !noNeed && <span className="muted" style={{ fontWeight: 500 }}> · 보낸 곳만</span>}</div>
+          <div className="n" style={noNeed ? { color: 'var(--text-2)' } : undefined}>{noNeed ? '미정' : `${need}명`}</div>
+        </div>
         <div><div className="label">{d.placed ? '총인원' : '나올 사람'}</div><div className="n">{d.placed ? present : d.expected}명</div></div>
         <div>
           <div className="label">결과</div>
-          {d.placed ? (
+          {d.placed && noNeed ? <div className="n" style={{ color: 'var(--text-2)' }}>인원수 대기</div> : d.placed ? (
             <div className="n" style={{ color: short ? 'var(--danger)' : 'var(--ok)' }}>
               {short ? `${short}명 부족` : spare ? `${spare}명 여유` : '딱 맞음'}
               {short > 0 && spare > 0 && <span style={{ fontSize: 16, color: 'var(--ok)', marginLeft: 10 }}>다른 부서 {spare}명 여유</span>}
@@ -198,7 +206,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                   {g.people.map((p: Any) => (
                     <button key={p.key} className={`slot ${p.out ? 'out' : p.tag ? 'sub' : ''}`} onClick={() => setDlg({ kind: 'person', dep, g, p })}
                       title={[p.company, p.crew && `${CREW_SHORT[p.crew as 'A'] ?? p.crew}조`, p.line && `라인 ${p.line}`].filter(Boolean).join(' · ')}>
-                      {p.name}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
+                      {p.name}{p.from && <span className="slot-from">({p.from})</span>}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
                     </button>
                   ))}
                   {!d.placed && <span className="muted" style={{ fontSize: 13, margin: '0 6px', whiteSpace: 'nowrap' }}>나올 사람 {g.expected}명</span>}
@@ -214,18 +222,19 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                 </td>
                 <td className="c-need">{d.placed ? g.count : <span className="muted">-</span>}</td>
                 <td className="c-need">
-                  <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.overridden ? `이 교대에만 정한 값입니다(${g.quota ? '정원' : '라인 기준 합계'} ${g.base}명)`
-                    : g.quota ? '정원입니다(관리 → 제품 · 라인에서 바꿉니다). 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.' : '라인별 필요 인원의 합계입니다. 현장 상황에 맞게 이 교대만 바꿀 수 있습니다.'}>
-                    <button aria-label={`${dep.name} ${g.label} 필요 인원 줄이기`} disabled={g.need <= 0}
-                      onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: g.need - 1 })}>−</button>
-                    <span style={{ color: g.overridden ? 'var(--navy-2)' : undefined }}>{g.need}</span>
+                  {/* 반장이 보냈거나 관리자가 정한 수만 필요 인원이다. 그전에는 미정(정원은 티오일 뿐이라 쓰지 않는다) */}
+                  <span className={`need-step${g.fresh ? ' fresh' : ''}`} title={g.set ? '반장이 보낸 수입니다. 현장 상황에 맞게 − / + 로 고칠 수 있습니다.'
+                    : '반장이 아직 인원수를 보내지 않았습니다. − / + 를 누르면 지금 인원에서 한 명 줄이거나 늘려 직접 정합니다.'}>
+                    <button aria-label={`${dep.name} ${g.label} 필요 인원 줄이기`} disabled={(g.set ? g.need : now(g)) <= 0}
+                      onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: (g.set ? g.need : now(g)) - 1 })}>−</button>
+                    {g.set ? <span style={{ color: 'var(--navy-2)' }}>{g.need}</span> : <span className="muted" style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>미정</span>}
                     <button aria-label={`${dep.name} ${g.label} 필요 인원 늘리기`}
-                      onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: g.need + 1 })}>+</button>
+                      onClick={() => act({ type: 'groupNeed', ...key(dep.factoryId), group: g.group, need: (g.set ? g.need : now(g)) + 1 })}>+</button>
                   </span>
                   {g.fresh && <button className="new-tag" title="반장이 새로 보낸 수입니다. 눌러서 확인" onClick={seen}>NEW</button>}
                 </td>
                 <td>
-                  {!d.placed ? <span className="badge">배치 전</span> : g.diff < 0 ? (
+                  {!d.placed ? <span className="badge">배치 전</span> : !g.set ? <span className="badge">인원수 대기</span> : g.diff < 0 ? (
                     <span className="dept-state">
                       <span className="badge badge-danger">{-g.diff}명 부족</span>
                       <button className="btn btn-sm btn-primary" onClick={() => setDlg({ kind: 'fill', dep, g })}>사람 찾기</button>

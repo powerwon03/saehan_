@@ -92,7 +92,7 @@ export default function Master({ act, refresh, say, me }: TabProps) {
 
       <h2 style={{ fontSize: 17, margin: '24px 0 6px' }}>부서별 정원 <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>한 교대에 서는 인원 · 「교대 근무표」 양식의 조별 자리 수</span></h2>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 10px' }}>
-        적어 두면 「배치」 화면의 필요 인원이 이 숫자가 됩니다. 비워 두면 라인별 필요 인원의 합계를 씁니다.
+        정원은 티오(자리 수)일 뿐, 그날 필요한 인원이 아닙니다. 「배치」 화면의 필요 인원은 반장이 「인원수」에서 보낸 수입니다.
       </p>
       <table className="grid" style={{ maxWidth: 560 }}>
         <thead><tr><th>부서</th>{GROUPS.map((g) => <th key={g}>{GROUP_GENDER[g] ? `${GROUP_GENDER[g]} ` : ''}{GROUP_LABEL[g]}</th>)}<th>계</th></tr></thead>

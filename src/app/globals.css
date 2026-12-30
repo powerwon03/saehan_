@@ -351,6 +351,7 @@ table.grid.dept th { font-size: 14px; }
 .gtag { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 12px; font-weight: 800; margin-right: 2px; }
 .gtag.g-M { background: var(--navy-soft); color: var(--navy); }
 .gtag.g-W { background: #fbe6ef; color: #a02a5c; }
+.slot-from { margin-left: 1px; font-weight: 700; color: var(--navy-2); }
 .slot-tag { margin-left: 5px; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 5px; background: rgba(30, 122, 70, .14); }
 .slot-line { margin-left: 5px; font-size: 11px; font-weight: 600; color: var(--text-2); }
 .slot.gone { cursor: pointer; border: 1px dashed #c9ced8; background: var(--surface-2); color: #8a93a3; text-decoration: line-through; text-decoration-color: #c0c6d0; }
