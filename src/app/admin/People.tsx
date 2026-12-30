@@ -30,6 +30,13 @@ export default function People({ act, refresh, say, go }: TabProps) {
     .filter((p: Any) => p.factoryId === factory)
     .filter((p: Any) => !find || p.name.includes(find) || p.empNo.toLowerCase().includes(find.toLowerCase()))
     .filter((p: Any) => !noPhone || !p.phone);
+  // 고를 수 있는 직무코드를 부서 · 조별로 묶는다(근무조 칸처럼 고르는 목록)
+  const codeGroups: { label: string; codes: string[] }[] = [];
+  for (const c of d.codes as Any[]) {
+    const label = `${d.factories.find((f: Any) => f.id === c.factoryId)?.name ?? ''} · ${c.crew}조`;
+    const g = codeGroups.find((x) => x.label === label);
+    if (g) g.codes.push(c.code); else codeGroups.push({ label, codes: [c.code] });
+  }
   const active = d.people.filter((p: Any) => p.active).length;
   // 결원이 생기면 쉬는 사람에게 전화로 연락하므로 모든 재직자의 연락처가 있어야 한다
   const missing = d.people.filter((p: Any) => p.active && !p.phone).length;
@@ -76,9 +83,9 @@ export default function People({ act, refresh, say, go }: TabProps) {
         <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
       ) : (
         <div className="table-scroll">
-          <table className="grid">
+          <table className="grid people-grid">
             <thead>
-              <tr style={{ whiteSpace: 'nowrap' }}><th>이름</th><th>근무부서</th><th>근무조</th><th>직무코드</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th><th>상태</th><th style={{ width: 210 }} /></tr>
+              <tr style={{ whiteSpace: 'nowrap' }}><th>이름</th><th>근무부서</th><th>근무조</th><th>직무코드</th><th>소속 · 역할</th><th>연락처</th><th>입사일</th>{status !== 'active' && <th>상태</th>}<th style={{ width: 150 }} /></tr>
             </thead>
             <tbody>
               {list.map((p: Any) => (
@@ -101,7 +108,19 @@ export default function People({ act, refresh, say, go }: TabProps) {
                       ) : CREW_SHORT[p.crew as 'A'] ?? p.crew}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {p.active ? (
+                      {!p.active ? p.empNo : d.codes.length ? (
+                        // 직무코드를 고르면 그 코드의 부서 · 조 · 남녀로 함께 바뀐다. 아직 아무도 쓰지 않는 번호만 나온다
+                        <select className="crew-sel code-sel" value={p.empNo} aria-label={`${p.name} 직무코드`}
+                          title="직무코드를 고르면 근무부서 · 근무조 · 남녀(M 남자, W 여자)도 코드에 맞춰 바뀝니다. 아직 아무도 쓰지 않는 번호만 나옵니다."
+                          onChange={(e) => act({ type: 'personPlace', id: p.id, empNo: e.target.value }, `${p.name} 님의 직무코드를 ${e.target.value}(으)로 바꿨습니다. 근무부서 · 근무조도 코드에 맞췄습니다.`)}>
+                          <option value={p.empNo}>{p.empNo}</option>
+                          {codeGroups.map((g) => (
+                            <optgroup key={g.label} label={g.label}>
+                              {g.codes.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </optgroup>
+                          ))}
+                        </select>
+                      ) : (
                         <input key={`${p.id}|${p.empNo}`} className="crew-sel code-in" defaultValue={p.empNo} maxLength={20} aria-label={`${p.name} 직무코드`}
                           title="직무코드를 고치고 Enter 를 누르거나 다른 곳을 누르면 저장됩니다. 코드에 맞춰 근무부서 · 근무조 · 남녀(M 남자, W 여자)도 함께 바뀝니다(예: PET1-AW3 = PET1 · A조 · 여자). 근무자는 이 직무코드로 로그인합니다."
                           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = p.empNo; e.currentTarget.blur(); } }}
@@ -111,14 +130,14 @@ export default function People({ act, refresh, say, go }: TabProps) {
                             if (v === p.empNo) { el.value = p.empNo; return; }
                             if (!(await act({ type: 'personPlace', id: p.id, empNo: v }, `${p.name} 님의 직무코드를 ${v}(으)로 바꿨습니다.${/^.+-[ABC][MW]\d+$/i.test(v) ? ' 근무부서 · 근무조도 코드에 맞췄습니다.' : ''}`))) el.value = p.empNo;
                           }} />
-                      ) : p.empNo}
+                      )}
                     </td>
-                    <td>{p.affiliation} · {p.role}{p.fixedPostId ? ' (지정)' : ''}</td>
-                    <td>{p.phone || (p.active ? <span className="badge badge-danger">없음</span> : '-')}</td>
-                    <td>{p.hiredAt || '-'}</td>
-                    <td>{p.active ? <span className="badge badge-ok">재직</span> : <span className="badge">퇴사 {p.leftAt}</span>}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{p.affiliation} · {p.role}{p.fixedPostId ? ' (지정)' : ''}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{p.phone || (p.active ? <span className="badge badge-danger">없음</span> : '-')}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{p.hiredAt || '-'}</td>
+                    {status !== 'active' && <td style={{ whiteSpace: 'nowrap' }}>{p.active ? <span className="badge badge-ok">재직</span> : <span className="badge">퇴사 {p.leftAt}</span>}</td>}
                     <td>
-                      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
                         <button className="btn btn-sm" onClick={() => setEdit(p)}>수정</button>
                         {p.active ? (
                           <button className="btn btn-sm" onClick={() => {

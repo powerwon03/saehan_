@@ -436,6 +436,9 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .need-send .btn{min-height:46px;padding:0 28px;font-size:16px}
 /* 근로자 관리: 직무코드를 목록에서 바로 고치는 칸 */
 .code-in{width:112px;font-family:inherit}
+.code-sel{width:124px}
+/* 명단: 고르는 칸이 셋이라 칸 사이를 조금 좁혀 한 줄에 다 들어오게 한다 */
+table.grid.people-grid th,table.grid.people-grid td{padding-left:8px;padding-right:8px}
 .code-in:focus{outline:2px solid var(--navy-2);outline-offset:0}
 /* 근로자 관리 → 휴무 순번 */
 .rest-key{display:inline-flex;gap:5px;align-items:center;margin-left:14px;white-space:nowrap}

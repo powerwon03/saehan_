@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, freeCodes, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -164,6 +164,8 @@ export function peopleView(s: State, locked: string[], now: number) {
       .map((p) => ({ id: p.id, factoryId: p.factoryId, code: p.code, name: p.name, kind: p.kind, role: p.role, unmanned: p.unmanned })),
     locked,
     nextEmpNo: `${prefix}${(nums.length ? Math.max(...nums) : 240000) + 1}`,
+    // 명단에서 고를 수 있는 직무코드(아직 아무도 쓰지 않는 번호). 비어 있으면 직무코드를 직접 적는다
+    codes: freeCodes(s),
     today: seoul(now).date,
   };
 }

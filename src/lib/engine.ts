@@ -642,6 +642,48 @@ export function placeOfCode(s: State, code: string, exceptId?: string): { factor
   return { factoryId, crew: m[2].toUpperCase() as 'A' | 'B' | 'C', gender: m[3].toUpperCase() === 'M' ? 'M' : 'F' };
 }
 
+/**
+ * 고를 수 있는 직무코드: 부서(앞머리) · 조 · 남녀별로 아직 아무도 쓰지 않는 번호.
+ * 지금 쓰는 번호 사이에 빈 번호가 있으면 그 번호들, 그리고 다음 번호 하나(1 ~ 가장 큰 번호 + 1).
+ * 직무코드 모양(PET1-AW3)을 쓰는 사람이 한 명도 없는 회사면 빈 목록.
+ */
+export function freeCodes(s: State): { code: string; factoryId: string; crew: 'A' | 'B' | 'C'; gender: 'M' | 'F' }[] {
+  const shape = /^(.+)-([ABC])([MW])(\d+)$/i;
+  const used = new Set(s.people.map((p) => p.empNo.toLowerCase()));
+  // 앞머리 → 그 앞머리를 쓰는 재직자가 가장 많은 부서, 그리고 적힌 모양 그대로의 앞머리
+  const votes = new Map<string, Map<string, number>>();
+  const spell = new Map<string, string>();
+  const top = new Map<string, number>();
+  for (const p of s.people) {
+    const m = p.empNo.match(shape);
+    if (!m) continue;
+    const head = m[1].toLowerCase();
+    const k = `${head}|${m[2].toUpperCase()}${m[3].toUpperCase()}`;
+    top.set(k, Math.max(top.get(k) ?? 0, +m[4]));
+    if (!p.active) continue;
+    if (!spell.has(head)) spell.set(head, m[1]);
+    const v = votes.get(head) ?? new Map<string, number>();
+    v.set(p.factoryId, (v.get(p.factoryId) ?? 0) + 1);
+    votes.set(head, v);
+  }
+  const order = new Map(s.factories.map((f, i) => [f.id, i]));
+  const heads = [...votes].map(([head, v]) => ({ head, factoryId: [...v].sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => (order.get(a.factoryId) ?? 99) - (order.get(b.factoryId) ?? 99) || a.head.localeCompare(b.head));
+  const out: { code: string; factoryId: string; crew: 'A' | 'B' | 'C'; gender: 'M' | 'F' }[] = [];
+  for (const { head, factoryId } of heads) {
+    for (const crew of ['A', 'B', 'C'] as const) {
+      for (const g of ['W', 'M'] as const) {
+        const max = top.get(`${head}|${crew}${g}`) ?? 0;
+        for (let n = 1; n <= max + 1; n++) {
+          const code = `${spell.get(head)}-${crew}${g}${n}`;
+          if (!used.has(code.toLowerCase())) out.push({ code, factoryId, crew, gender: g === 'M' ? 'M' : 'F' });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 // ───────────────────────── 5.8 휴무 순번 · 대체근무 순서에 쓰는 값 ─────────────────────────
 
 /**

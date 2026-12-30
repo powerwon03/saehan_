@@ -9,7 +9,7 @@ import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, req
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
 import type { State } from '@/lib/types';
 import { adminAction, workerAction } from '@/server/actions';
-import { alertsView, boardView, deptView, evalView, leavesView, needView, restView, workerView } from '@/server/views';
+import { alertsView, boardView, deptView, evalView, leavesView, needView, peopleView, restView, workerView } from '@/server/views';
 import { leaderCan } from '@/server/roles';
 import { deptShort, md } from '@/lib/labels';
 
@@ -326,6 +326,20 @@ describe('근로자 관리: 목록에서 근무부서 · 근무조 · 직무코�
     // 모양이 다른 코드는 코드만 바뀐다
     adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: '999001' });
     expect(ix(s).person.get(p.id)).toMatchObject({ empNo: '999001', factoryId: 'f1', crew: 'B' });
+    // 고를 수 있는 직무코드: 아직 아무도 쓰지 않는 번호(빈 번호 + 다음 번호)만, 부서 · 조 · 남녀가 함께 온다
+    const codes = peopleView(s, [], NOW).codes;
+    const taken = new Set(s.people.map((x) => x.empNo.toLowerCase()));
+    expect(codes.length).toBeGreaterThan(0);
+    expect(codes.every((c) => !taken.has(c.code.toLowerCase()))).toBe(true);
+    expect(codes.find((c) => c.code.startsWith('PET2-BW'))).toMatchObject({ factoryId: 'f2', crew: 'B', gender: 'F' });
+    expect(codes.find((c) => c.code.startsWith('PET1-CM'))).toMatchObject({ factoryId: 'f1', crew: 'C', gender: 'M' });
+    // 고른 코드로 바꾸면 그 코드는 목록에서 빠진다
+    const pick = codes.find((c) => c.factoryId === 'f2' && c.crew === 'C' && c.gender === 'F')!;
+    adminAction(s, NOW, { type: 'personPlace', id: p.id, empNo: pick.code });
+    expect(ix(s).person.get(p.id)).toMatchObject({ empNo: pick.code, factoryId: 'f2', crew: 'C', gender: 'F', role: '검사원' });
+    expect(peopleView(s, [], NOW).codes.some((c) => c.code === pick.code)).toBe(false);
+    // 직무코드 모양을 쓰지 않는 회사는 고르는 목록이 없다(직접 적는다)
+    expect(peopleView(seedRaw(), [], NOW).codes).toEqual([]);
     // 반장 · OP 처럼 남자 역할인 사람은 남자 코드로 바꿔도 역할이 그대로다
     const op = s.people.find((x) => x.role === 'OP' && x.factoryId === 'f1')!;
     adminAction(s, NOW, { type: 'personPlace', id: op.id, empNo: 'PET2-AM96' });
