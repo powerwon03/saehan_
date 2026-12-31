@@ -460,7 +460,8 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   const I = ix(s);
   const today = seoul(now).date;
   const month = q.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(q.month) ? q.month : monthOf(today);
-  const days = daysInMonth(month).filter((d) => d <= today);
+  const allDays = daysInMonth(month);
+  const days = allDays.filter((d) => d <= today);
   const absIn = s.absences.filter((a) => monthOf(a.date) === month && a.personId);
   const reqIn = s.requests.map((r) => ({ r, ab: s.absences.find((a) => a.id === r.absenceId) })).filter((x) => x.ab && monthOf(x.ab.date) === month);
   // 휴무 순번(지금 기준): 같은 부서 · 조 · 구분 안에서 양식 순서(직무코드 번호 순). 지난번에 누구까지 쉬었는지와 다음 차례
@@ -483,6 +484,21 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     const excused = leaves.filter((a) => EXCUSED_LEAVE.includes(s.leaves.find((l) => l.personId === p.id && l.date === a.date && l.status === 'approved')?.kind ?? '')).length;
     const rest = n('rest');
     const leaveOther = leaves.length - excused;
+    // 날짜 칸(「교대 근무표」 양식 모양): 그 달 1일부터 말일까지 하루에 한 칸.
+    //  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무, 빠진 날은 결(결근) · 병(병가) · 휴(개인 휴무) · 경(경조사) · 회(회사 휴무), 쉬는 날은 빈칸.
+    //  지난 날은 기록대로, 앞날은 근무표와 이미 정해진 휴무 · 대체 근무대로 나온다
+    const cells = allDays.map((d) => {
+      const sched = scheduledShift(s, p, d);
+      const ab = I.absPD.get(`${p.id}|${d}`);
+      const kindOf = () => s.leaves.find((l) => l.personId === p.id && l.date === d && l.status === 'approved')?.kind ?? '';
+      if (ab?.kind === 'absent') return '결';
+      if (ab?.kind === 'sick') return '병';
+      if (ab?.kind === 'rest') return '회';
+      if (ab?.kind === 'leave' || (!ab && I.leavePD.has(`${p.id}|${d}`))) return EXCUSED_LEAVE.includes(kindOf()) ? '경' : '휴';
+      const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
+      if (a) return `${a.source === 'sub' || !sched ? '+' : ''}${a.shift === 'day' ? 'D' : 'N'}`;
+      return sched ? (sched === 'day' ? 'D' : 'N') : '';
+    });
     const req = reqIn.filter((x) => x.r.personId === p.id);
     const accepted = req.filter((x) => x.r.status === 'accepted').length;
     const refused = req.filter((x) => x.r.status === 'declined').length;
@@ -493,6 +509,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
       id: p.id, empNo: p.empNo, name: p.name, company: p.affiliation, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, role: p.role,
       // 구분(남 BOX&운반 · 여 품질검사)과 휴무 순번
       group: groupOfPerson(p), groupLabel: GROUP_LABEL[groupOfPerson(p)], turn: turn.get(p.id) ?? null,
+      gender: p.gender, cells,
       scheduled, worked, extra, absent: n('absent'), sick: n('sick'), leave: leaveOther, excused, rest,
       asked: accepted + refused + silent, accepted, refused, silent,
       // 출근율: 경조사 휴무와 회사가 준 휴무만 뺀 예정 근무일 중 실제로 나온 비율
@@ -508,7 +525,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   };
   rows.sort((a, b) => (fOrder.get(a.factory) ?? 99) - (fOrder.get(b.factory) ?? 99) || a.crew.localeCompare(b.crew)
     || sexOf(a) - sexOf(b) || codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko'));
-  return { month, today, thisMonth: monthOf(today), rows };
+  return { month, today, thisMonth: monthOf(today), days: allDays.map((d) => ({ date: d, day: +d.slice(8), dow: dow(d) })), rows };
 }
 
 // ───────────── 관리자: 주 단위 생산계획 ─────────────
