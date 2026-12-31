@@ -279,6 +279,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   const times = shiftTimes(s, shift);
   const name = (id: string | null) => personName(s, id);
 
+  const tagRank = (tag: string) => (tag === 'sub' ? 2 : tag ? 1 : 0);
   /** 반장이 보낸 수(구분별). 수가 정해진 구분만 */
   const sentNumbers = (factoryId: string, dt: string, sh: Shift) => PLACE_GROUPS.filter((g) => needSet(s, factoryId, dt, sh, g))
     .map((g) => ({ group: g, label: GROUP_LABEL[g], gender: GROUP_GENDER[g], need: groupNeed(s, factoryId, dt, sh, g) }));
@@ -325,7 +326,8 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
           key: p.id, personId: p.id, assignmentId: null as string | null, name: p.name, company: p.affiliation, crew: p.crew as string,
           from: '', tag: '', line: '', out: false, monthDays: monthWorkDays(s, p, date), gender: p.gender as string, ...turnOf(p),
         })),
-      ].sort((a, b) => Number(a.out) - Number(b.out) || Number(!!a.tag) - Number(!!b.tag) || a.name.localeCompare(b.name, 'ko'));
+      // 원래 조 사람 → 지원 온 사람 → 대체 근무(쉬는 날 요청을 수락한 사람) 순서: 대체 근무자는 「+」 빈칸이 있던 맨 끝 자리에 들어간다
+      ].sort((a, b) => Number(a.out) - Number(b.out) || tagRank(a.tag) - tagRank(b.tag) || a.name.localeCompare(b.name, 'ko'));
       const mine = abs.filter((a) => {
         if (a.kind === 'short') return a.postId === grpId(f.id, group);
         const p = I.person.get(a.personId);

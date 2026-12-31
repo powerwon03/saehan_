@@ -780,6 +780,26 @@ describe('자동 배치 뒤 고치기: 이름을 눌러 다른 사람으로 바�
 describe('필요 인원이 줄어 사람이 남을 때: 휴무 부여 말고 모자라는 곳으로 옮긴다', () => {
   const cell = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
 
+  it('대체 근무를 요청하면 빈자리에 응답 대기로 걸리고, 수락하면 그 칸 맨 끝(「+」 자리)에 「대체」로 들어간다', () => {
+    const s = seedSent();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const n0 = cell(s, 0, 'W').count;
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: n0 + 2 });
+    adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'W', personId: cell(s, 1, 'W').people[0].personId }); // 다른 부서에서 한 명 지원
+    const [z] = offOf(s, 1);
+    adminAction(s, NOW, { type: 'requestGroup', ...slot, group: 'W', personIds: [z] });
+    // 요청 중: 아직 인원에 들어가지 않고(1명 부족 그대로) 응답 대기로만 보인다
+    expect(cell(s, 0, 'W')).toMatchObject({ count: n0 + 1, diff: -1 });
+    expect(cell(s, 0, 'W').requests.map((r) => [r.personId, r.status])).toEqual([[z, 'sent']]);
+    workerAction(s, NOW + MIN, z, { type: 'respond', requestId: s.requests[0].id, accept: true });
+    // 수락: 부족이 없어지고, 원래 조 → 지원 → 대체 순서라 맨 끝에 들어간다
+    const after = cell(s, 0, 'W');
+    expect(after).toMatchObject({ count: n0 + 2, diff: 0 });
+    expect(after.requests.filter((r) => r.status === 'sent')).toEqual([]);
+    expect(after.people.slice(-2).map((p) => p.tag)).toEqual(['support', 'sub']);
+    expect(after.people.at(-1)!.personId).toBe(z);
+  });
+
   it('남는 부서의 사람을 모자라는 부서로 옮기면 여유와 부족이 한 명씩 줄고 「지원」으로 표시된다', () => {
     const s = seedSent();
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });

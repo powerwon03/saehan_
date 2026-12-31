@@ -194,7 +194,13 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                       {p.name}{p.from && <span className="slot-from">({p.from})</span>}{p.tag && !p.out && <span className="slot-tag">{TAG[p.tag]}</span>}{p.line && <span className="slot-line">{p.line}</span>}
                     </button>
                   ))}
-                  {d.placed && g.set && g.diff < 0 && Array.from({ length: -g.diff }, (_, i) => (
+                  {/* 빈자리: 대체 근무를 요청한 사람은 「+」 자리에 「응답 대기」로 들어가 있고, 수락하면 그 자리에서 바로 확정된다 */}
+                  {g.requests.filter((r: Any) => r.status === 'sent').map((r: Any) => (
+                    <button key={r.id} className="slot asked" title="대체 근무를 요청했습니다. 수락하면 이 자리에 확정됩니다" onClick={() => setDlg({ kind: 'fill', dep, g })}>
+                      {r.name}<span className="slot-tag">응답 대기 {minsLeft(r.expiresAt) > 90 ? `${Math.round(minsLeft(r.expiresAt) / 60)}시간` : `${minsLeft(r.expiresAt)}분`}</span>
+                    </button>
+                  ))}
+                  {d.placed && g.set && g.diff < 0 && Array.from({ length: Math.max(0, -g.diff - g.requests.filter((r: Any) => r.status === 'sent').length) }, (_, i) => (
                     <button key={`empty${i}`} className="slot empty" title="눌러서 사람을 채웁니다" aria-label={`${dep.name} ${g.label} 빈자리 채우기`}
                       onClick={() => setDlg({ kind: 'fill', dep, g })}>+</button>
                   ))}
@@ -205,9 +211,6 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
                       onClick={() => confirm(`${a.name} 님의 ${KIND_LABEL[a.kind as 'absent']} 등록을 취소하고 되돌릴까요?`) && void act({ type: 'cancelAbsence', absenceId: a.id })}>
                       {a.name} <em>{KIND_LABEL[a.kind as 'absent']}</em>
                     </span>
-                  ))}
-                  {g.requests.filter((r: Any) => r.status === 'sent').map((r: Any) => (
-                    <span key={r.id} className="badge badge-wait" style={{ margin: 2 }}>{r.name} 응답 대기 {minsLeft(r.expiresAt) > 90 ? `${Math.round(minsLeft(r.expiresAt) / 60)}시간` : `${minsLeft(r.expiresAt)}분`}</span>
                   ))}
                 </td>
                 <td className="c-need">{d.placed && (g.set || g.count > 0) ? g.count : <span className="muted">-</span>}</td>

@@ -414,7 +414,7 @@ table.grid.eval th, table.grid.eval td { padding: 7px 10px; font-size: 13px; whi
 .need-total strong{font-size:18px;color:var(--text)}
 .need-warn{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:#fdf1d8;color:#6b4e00;font-size:13px;font-weight:600}
 /* 관리자 「배치」: 요약 칸 아래쪽 줄 = 반장이 보낸 필요 인원 */
-.sent-row{display:inline-flex;gap:8px;align-items:center}
+.sent-row{display:inline-flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
 .sent-f{font-weight:700}
 
 /* 반장이 새로 보내 바뀐 필요 인원: 색으로만 알린다 */
@@ -448,10 +448,18 @@ table.grid.eval tr.turn-last td{background:#eef1f7}
 .badge.rest-last{background:#dfe4ef;color:var(--navy)}
 /* 배치 화면 맨 위: 반장이 보낸 필요 인원만 */
 .sent-card{display:flex;gap:14px 24px;align-items:center;flex-wrap:wrap;padding:14px 20px}
-.sent-list{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;font-size:15px}
+.sent-list{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:center;font-size:15px}
 .sent-title{color:var(--text-2);font-weight:700;font-size:13px}
-.sent-n{white-space:nowrap}
-.sent-n b{color:var(--navy);font-size:17px}
+/* 보낸 수: 칸 색 없이 글자만. 구분 이름은 회색, 숫자만 파란색으로 눈에 띄게 한다 */
+.sent-n{white-space:nowrap;color:var(--text-2);font-weight:500}
+.sent-n b{font-size:17px;font-weight:800;color:#1f6feb;margin-left:2px}
 /* 인원이 모자라는 만큼 나오는 빈칸: 누르면 사람을 채운다 */
 .slot.empty{border:1.5px dashed var(--danger);color:var(--danger);background:transparent;min-width:46px;justify-content:center;font-size:18px;line-height:1;font-weight:700}
 .slot.empty:hover{background:var(--danger-bg)}
+/* 대체 근무를 요청해 응답을 기다리는 자리: 「+」 빈칸 자리에 이름이 점선으로 들어가 있다 */
+.slot.asked{border:1.5px dashed #c9a227;background:#fffaf0;color:#6b4e00}
+.slot.asked .slot-tag{background:rgba(201,162,39,.18)}
+/* 배치 표: 이름 칸은 글자 단위로 꺾이지 않고(이름 한 칸은 한 줄), 좁은 화면에서도 이름 칸이 찌그러지지 않는다 */
+table.grid.dept .slot{white-space:nowrap}
+table.grid.dept td.c-people{min-width:190px}
+table.grid.dept td.c-line{white-space:nowrap}
