@@ -522,14 +522,16 @@ describe('근로자 관리', () => {
     expect(() => adminAction(s, NOW, { type: 'personCrew', id: p.id, crew: 'Z' })).toThrow('조');
   });
 
-  it('근태 평가: 결근 · 병원/경조사 휴무 · 대체 근무 · 요청 응답을 사람별로 센다', () => {
+  it('근태 평가: 결근 · 경조사 휴무 · 대체 근무 · 요청 응답을 사람별로 센다(출근율에서 빼는 것은 경조사와 회사 휴무뿐)', () => {
     const s = seedDemo();
     const crew = s.people.filter((p) => p.factoryId === 'f1' && p.crew === 'A' && p.role === '검사원');
-    const [x, y] = crew;
-    // x: 4/27(주간 근무일) 결근, y: 4/27 경조사 휴무(승인)
+    const [x, y, , , , , h] = crew;
+    // x: 4/27(주간 근무일) 결근, y: 4/27 경조사 휴무(승인), h: 4/27 병원 휴무(승인)
     reportAbsence(s, { personId: x.id, date: '2025-04-27', shift: 'day', kind: 'absent', reportedBy: 'self' }, NOW);
     workerAction(s, seoulMs('2025-04-25', '10:00'), y.id, { type: 'leave', date: '2025-04-27', kind: '경조사' });
     adminAction(s, seoulMs('2025-04-25', '11:00'), { type: 'leaveDecide', id: s.leaves[0].id, approve: true });
+    workerAction(s, seoulMs('2025-04-25', '10:10'), h.id, { type: 'leave', date: '2025-04-27', kind: '병원' });
+    adminAction(s, seoulMs('2025-04-25', '11:10'), { type: 'leaveDecide', id: s.leaves.find((l) => l.personId === h.id)!.id, approve: true });
     // z: 쉬는 날 대체 근무 요청을 수락
     short(s, 1);
     const [z] = offOf(s, 1);
@@ -545,6 +547,10 @@ describe('근로자 관리', () => {
     expect(row(x.id)).toMatchObject({ absent: 1, worked: base.worked - 1 });
     expect(row(x.id).rate).toBe(Math.round(((base.scheduled - 1) / base.scheduled) * 100));
     expect(row(y.id)).toMatchObject({ excused: 1, leave: 0, rate: 100 }); // 경조사는 출근율에서 뺀다
+    // 병원 휴무는 빼지 않는다: 개인 휴무로 세고 출근율이 내려간다
+    expect(row(h.id)).toMatchObject({ excused: 0, leave: 1 });
+    expect(row(h.id).rate).toBe(Math.round(((base.scheduled - 1) / base.scheduled) * 100));
+    expect('early' in base || 'late' in base).toBe(false); // 조퇴 · 지각은 보여 주지 않는다
     expect(row(z)).toMatchObject({ extra: 1, asked: 1, accepted: 1, refused: 0, silent: 0 });
     expect(v.rows.every((r) => r.name && r.factory)).toBe(true);
   });

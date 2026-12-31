@@ -435,8 +435,8 @@ export function restView(s: State, now: number) {
 // ───────────── 관리자: 근태 평가 ─────────────
 
 /**
- * 한 달 동안 누가 잘 나왔는지: 예정 근무일 · 실제 근무 · 결근/병가/조퇴/지각 · 휴무 · 대체 근무와 요청 응답.
- * 병원 · 경조사로 쉰 날과 회사가 준 휴무는 출근율 계산에서 뺀다.
+ * 한 달 동안 누가 잘 나왔는지: 예정 근무일 · 실제 근무 · 결근/병가 · 휴무 · 대체 근무와 요청 응답.
+ * 경조사로 쉰 날과 회사가 준 휴무만 출근율 계산에서 뺀다(병원 휴무는 빼지 않는다). 조퇴 · 지각은 보여 주지 않는다.
  */
 export function evalView(s: State, now: number, q: { month?: string }) {
   const I = ix(s);
@@ -459,7 +459,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     }
     const mine = absIn.filter((a) => a.personId === p.id && a.date <= today);
     const n = (k: string) => mine.filter((a) => a.kind === k).length;
-    // 휴무는 신청 사유로 나눈다: 병원 · 경조사는 사유가 인정되는 휴무
+    // 휴무는 신청 사유로 나눈다: 경조사만 출근율에서 빼는 휴무
     const leaves = mine.filter((a) => a.kind === 'leave');
     const excused = leaves.filter((a) => EXCUSED_LEAVE.includes(s.leaves.find((l) => l.personId === p.id && l.date === a.date && l.status === 'approved')?.kind ?? '')).length;
     const rest = n('rest');
@@ -474,9 +474,9 @@ export function evalView(s: State, now: number, q: { month?: string }) {
       id: p.id, empNo: p.empNo, name: p.name, company: p.affiliation, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, role: p.role,
       // 구분(남 BOX&운반 · 여 품질검사 · 반장/OP)과 휴무 순번. 반장 · OP 는 순번이 없다(null)
       group: groupOfPerson(p), groupLabel: GROUP_LABEL[groupOfPerson(p)], turn: turn.get(p.id) ?? null,
-      scheduled, worked, extra, absent: n('absent'), sick: n('sick'), early: n('early'), late: n('late'), leave: leaveOther, excused, rest,
+      scheduled, worked, extra, absent: n('absent'), sick: n('sick'), leave: leaveOther, excused, rest,
       asked: accepted + refused + silent, accepted, refused, silent,
-      // 출근율: 사유가 인정되는 휴무와 회사가 준 휴무를 뺀 예정 근무일 중 실제로 나온 비율
+      // 출근율: 경조사 휴무와 회사가 준 휴무만 뺀 예정 근무일 중 실제로 나온 비율
       rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
     };
   });

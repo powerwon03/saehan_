@@ -1,7 +1,7 @@
 'use client';
 // 근태 평가: 한 달 동안 누가 잘 나왔는지, 그리고 휴무 순번(지난번에 누구까지 쉬었는지 · 다음 차례 · 대체근무를 먼저 나올 사람).
-// 예정 근무일 · 실제 근무 · 결근/병가/조퇴/지각 · 휴무 · 대체 근무와 요청 응답.
-// 병원 · 경조사로 쉰 날과 회사가 준 휴무는 출근율에서 뺀다. 점수로 줄 세우는 기준은 아직 정하지 않았다(반장 확인 필요).
+// 예정 근무일 · 실제 근무 · 결근/병가 · 휴무 · 대체 근무와 요청 응답.
+// 경조사로 쉰 날과 회사가 준 휴무만 출근율에서 뺀다. 조퇴 · 지각은 보여 주지 않는다. 점수로 줄 세우는 기준은 아직 정하지 않았다(반장 확인 필요).
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
@@ -32,8 +32,8 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
 
   async function download() {
     const XLSX = await import('xlsx');
-    const head = ['직무코드', '이름', '소속', '부서', '조', '역할', '휴무 순번', '예정 근무일', '실제 근무', '출근율(%)', '결근', '병가', '조퇴', '지각', '휴무(개인)', '휴무(병원·경조사)', '회사 부여 휴무', '대체 근무', '요청 받음', '수락', '거절', '무응답'];
-    const body = rows.map((r: Any) => [r.empNo, r.name, r.company, r.factory, CREW_SHORT[r.crew as 'A'] ?? r.crew, r.role, turnText(r), r.scheduled, r.worked, r.rate ?? '', r.absent, r.sick, r.early, r.late, r.leave, r.excused, r.rest, r.extra, r.asked, r.accepted, r.refused, r.silent]);
+    const head = ['직무코드', '이름', '소속', '부서', '조', '역할', '휴무 순번', '예정 근무일', '실제 근무', '출근율(%)', '결근', '병가', '휴무(개인)', '휴무(경조사)', '회사 부여 휴무', '대체 근무', '요청 받음', '수락', '거절', '무응답'];
+    const body = rows.map((r: Any) => [r.empNo, r.name, r.company, r.factory, CREW_SHORT[r.crew as 'A'] ?? r.crew, r.role, turnText(r), r.scheduled, r.worked, r.rate ?? '', r.absent, r.sick, r.leave, r.excused, r.rest, r.extra, r.asked, r.accepted, r.refused, r.silent]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), '근태 평가');
     XLSX.writeFile(wb, `근태평가_${d.month}.xlsx`);
@@ -53,7 +53,7 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
         <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={download}>엑셀로 받기</button>
       </div>
       <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
-        출근율 = 예정 근무일 중 실제로 나온 비율. 병원 · 경조사로 쉰 날과 회사가 준 휴무(인원 여유)는 빼고 계산합니다. 조퇴 · 지각은 횟수만 보여 줍니다.
+        출근율 = 예정 근무일 중 실제로 나온 비율. 경조사와 회사가 준 휴무(인원 여유)만 빼고 계산합니다.
         시스템에 배치 · 결근 · 요청 기록이 쌓인 만큼만 반영됩니다.
         <br />
         <strong>휴무 순번</strong>: 인원이 남는 날은 같은 조 · 같은 구분 안에서 이름 순서대로 돌아가며 쉽니다.
@@ -66,7 +66,7 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
           <thead>
             <tr>
               <th>이름</th><th>소속 · 부서 · 조</th><th title="같은 조 · 같은 구분 안에서 이름 순서대로 쉽니다">휴무 순번</th><th>예정</th><th>근무</th><th>출근율</th>
-              <th>결근</th><th>병가</th><th>조퇴</th><th>지각</th><th>휴무</th><th title="병원 · 경조사">사유 휴무</th><th title="인원 여유로 회사가 쉬게 한 날">부여 휴무</th>
+              <th>결근</th><th>병가</th><th title="병원 · 개인 사정 · 기타">휴무</th><th title="출근율에서 뺍니다">경조사</th><th title="인원 여유로 회사가 쉬게 한 날">부여 휴무</th>
               <th>대체 근무</th><th title="대체 요청: 수락 / 거절 / 무응답">요청 응답</th>
             </tr>
           </thead>
@@ -88,12 +88,12 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
                 </td>
                 <td>{r.scheduled}</td><td>{r.worked}</td>
                 <td>{r.rate === null ? <span className="muted">-</span> : <span className={`badge ${r.rate >= 95 ? 'badge-ok' : r.rate >= 85 ? 'badge-warn' : 'badge-danger'}`}>{r.rate}%</span>}</td>
-                <td>{n(r.absent)}</td><td>{n(r.sick)}</td><td>{n(r.early)}</td><td>{n(r.late)}</td><td>{n(r.leave)}</td><td>{n(r.excused)}</td><td>{n(r.rest)}</td>
+                <td>{n(r.absent)}</td><td>{n(r.sick)}</td><td>{n(r.leave)}</td><td>{n(r.excused)}</td><td>{n(r.rest)}</td>
                 <td>{r.extra ? <span className="badge badge-ok">{r.extra}번</span> : <span className="muted">-</span>}</td>
                 <td>{r.asked ? `${r.accepted} / ${r.refused} / ${r.silent}` : <span className="muted">-</span>}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={15} className="muted" style={{ textAlign: 'center', padding: 24 }}>해당하는 근로자가 없습니다.</td></tr>}
+            {!rows.length && <tr><td colSpan={13} className="muted" style={{ textAlign: 'center', padding: 24 }}>해당하는 근로자가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
