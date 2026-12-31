@@ -1,11 +1,12 @@
 'use client';
-// 근태 평가: 한 달 동안 누가 잘 나왔는지, 그리고 휴무 순번(지난번에 누구까지 쉬었는지 · 다음 차례 · 대체근무를 먼저 나올 사람).
+// 근태 평가: 한 달 동안 누가 잘 나왔는지, 그리고 휴무 순번(지난번에 누구까지 쉬었는지 · 다음 차례).
+// 사람은 「교대 근무표」 양식에 적힌 순서(부서 → 조 → 남 · 여 → 직무코드 번호)로 나열하고, 이름 옆에는 직무코드만 적는다.
 // 예정 근무일 · 실제 근무 · 결근/병가 · 휴무 · 대체 근무와 요청 응답.
 // 경조사로 쉰 날과 회사가 준 휴무만 출근율에서 뺀다. 조퇴 · 지각은 보여 주지 않는다. 점수로 줄 세우는 기준은 아직 정하지 않았다(반장 확인 필요).
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
 import type { TabProps } from './page';
-import { CREW_SHORT, md } from '@/lib/labels';
+import { CREW_SHORT } from '@/lib/labels';
 import { addMonths } from '@/lib/dates';
 
 export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 'refresh' | 'say'> & { factory: string; find: string }) {
@@ -24,11 +25,8 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
     .slice()
     .sort((a: Any, b: Any) => (sort === 'rate' ? (a.rate ?? 101) - (b.rate ?? 101) : sort === 'extra' ? b.extra - a.extra || b.accepted - a.accepted : 0));
   const n = (v: number) => (v ? v : <span className="muted">-</span>);
-  /** 휴무 순번을 글로(엑셀용) */
-  const turnText = (r: Any) => (!r.turn ? '' : [
-    r.turn.last ? `지난번${r.turn.lastRest ? ` ${md(r.turn.lastRest)}` : ''}` : r.turn.next ? '다음' : r.turn.lastRest ? `${md(r.turn.lastRest)} 쉼` : '',
-    r.turn.owed > 0 ? `대체 먼저${r.turn.owed > 1 ? ` ${r.turn.owed}` : ''}` : '',
-  ].filter(Boolean).join(' · '));
+  /** 휴무 순번을 글로(엑셀용): 표시만 */
+  const turnText = (r: Any) => (r.turn?.last ? '지난번' : r.turn?.next ? '다음' : '');
 
   async function download() {
     const XLSX = await import('xlsx');
@@ -46,7 +44,7 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
         <strong>{d.month.slice(0, 4)}년 {+d.month.slice(5)}월{d.month === d.thisMonth ? ' (오늘까지)' : ''}</strong>
         <button className="btn btn-sm" disabled={d.month >= d.thisMonth} onClick={() => setMonth(addMonths(d.month, 1))}>다음 달</button>
         <div className="seg seg-sm">
-          <button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}>부서 · 조 순</button>
+          <button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}>직무코드 순</button>
           <button className={sort === 'rate' ? 'on' : ''} onClick={() => setSort('rate')}>출근율 낮은 순</button>
           <button className={sort === 'extra' ? 'on' : ''} onClick={() => setSort('extra')}>대체 근무 많은 순</button>
         </div>
@@ -56,16 +54,15 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
         출근율 = 예정 근무일 중 실제로 나온 비율. 경조사와 회사가 준 휴무(인원 여유)만 빼고 계산합니다.
         시스템에 배치 · 결근 · 요청 기록이 쌓인 만큼만 반영됩니다.
         <br />
-        <strong>휴무 순번</strong>: 인원이 남는 날은 같은 조 · 같은 구분 안에서 이름 순서대로 돌아가며 쉽니다.
+        <strong>휴무 순번</strong>: 인원이 남는 날은 같은 조 · 같은 구분 안에서 아래에 적힌 순서(직무코드 번호 순)대로 돌아가며 쉽니다.
         <span className="rest-key"><span className="badge rest-last">지난번</span> 마지막으로 쉰 사람</span>
         <span className="rest-key"><span className="badge badge-ok">다음</span> 이번에 쉴 차례</span>
-        <span className="rest-key"><span className="badge badge-warn">대체 먼저</span> 회사 사정으로 쉬어서 대체근무를 먼저 나올 사람</span>
       </p>
       <div className="table-scroll">
         <table className="grid eval">
           <thead>
             <tr>
-              <th>이름</th><th>소속 · 부서 · 조</th><th title="같은 조 · 같은 구분 안에서 이름 순서대로 쉽니다">휴무 순번</th><th>예정</th><th>근무</th><th>출근율</th>
+              <th>이름</th><th>직무코드</th><th title="같은 조 · 같은 구분 안에서 직무코드 번호 순서대로 쉽니다">휴무 순번</th><th>예정</th><th>근무</th><th>출근율</th>
               <th>결근</th><th>병가</th><th title="병원 · 개인 사정 · 기타">휴무</th><th title="출근율에서 뺍니다">경조사</th><th title="인원 여유로 회사가 쉬게 한 날">부여 휴무</th>
               <th>대체 근무</th><th title="대체 요청: 수락 / 거절 / 무응답">요청 응답</th>
             </tr>
@@ -74,17 +71,10 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
             {rows.map((r: Any) => (
               <tr key={r.id} className={sort === 'name' && r.turn?.next ? 'turn-next' : sort === 'name' && r.turn?.last ? 'turn-last' : ''}>
                 <td><strong>{r.name}</strong></td>
-                <td className="muted">{r.company} · {r.factory} · {CREW_SHORT[r.crew as 'A'] ?? r.crew} · {r.groupLabel}</td>
+                <td className="code">{r.empNo || <span className="muted">-</span>}</td>
                 <td>
-                  {!r.turn ? <span className="muted">-</span> : (
-                    <span className="turn-cell">
-                      <span className="rest-no">{r.turn.no}</span>
-                      {r.turn.last && <span className="badge rest-last">지난번{r.turn.lastRest && ` ${md(r.turn.lastRest)}`}</span>}
-                      {r.turn.next && <span className="badge badge-ok">다음</span>}
-                      {!r.turn.last && r.turn.lastRest && <span className="muted">{md(r.turn.lastRest)} 쉼</span>}
-                      {r.turn.owed > 0 && <span className="badge badge-warn" title="회사 사정으로 쉰 횟수만큼 대체근무를 나오면 없어집니다">대체 먼저{r.turn.owed > 1 ? ` ${r.turn.owed}` : ''}</span>}
-                    </span>
-                  )}
+                  {r.turn?.last && <span className="badge rest-last">지난번</span>}
+                  {r.turn?.next && <span className="badge badge-ok">다음</span>}
                 </td>
                 <td>{r.scheduled}</td><td>{r.worked}</td>
                 <td>{r.rate === null ? <span className="muted">-</span> : <span className={`badge ${r.rate >= 95 ? 'badge-ok' : r.rate >= 85 ? 'badge-warn' : 'badge-danger'}`}>{r.rate}%</span>}</td>

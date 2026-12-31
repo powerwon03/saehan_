@@ -233,7 +233,27 @@ describe('인원이 남는 날: 휴무 부여', () => {
   });
 });
 
-describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서대로 쉰다', () => {
+describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 양식 순서(직무코드 번호 순)대로 쉰다', () => {
+  it('직무코드가 있으면 번호 순서(1, 2 … 9, 10)로 세우고, 근태 평가 표도 같은 순서로 나온다', () => {
+    const s = seedRaw();
+    const list = restRotation(s, 'f1', 'A', 'W').map((x) => x.person);
+    expect(list.length).toBeGreaterThan(10);
+    // 이름 순서의 거꾸로 번호를 준다: 이름 순서 맨 끝 사람이 1번
+    list.forEach((p, i) => { p.empNo = `PET1-AW${list.length - i}`; });
+    const after = restRotation(s, 'f1', 'A', 'W');
+    expect(after.map((x) => x.person.empNo)).toEqual(list.map((_, i) => `PET1-AW${i + 1}`)); // 10 이 2 앞에 오지 않는다
+    expect(after[0]).toMatchObject({ person: { id: list.at(-1)!.id }, turn: 0, last: false });
+    const ev = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && r.group === 'W');
+    expect(ev.map((r) => r.empNo)).toEqual(list.map((_, i) => `PET1-AW${i + 1}`));
+    expect(ev.map((r) => [r.turn!.last, r.turn!.next])).toEqual(list.map((_, i) => [false, i === 0]));
+    // 순번대로 1번이 쉬면 1번이 「지난번」, 바로 아래 2번이 「다음」
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: list.length - 1 } } });
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const ev2 = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && r.group === 'W');
+    expect(ev2.slice(0, 3).map((r) => [r.empNo, r.turn!.last, r.turn!.next])).toEqual([['PET1-AW1', true, false], ['PET1-AW2', false, true], ['PET1-AW3', false, false]]);
+  });
+
+
   it('지난번에 누구까지 쉬었는지와 다음 차례가 표시되고, 끝까지 가면 처음으로 돌아온다', () => {
     const s = seedRaw();
     const names = restRotation(s, 'f1', 'A', 'W').map((x) => x.person.name);
@@ -262,7 +282,7 @@ describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서�
     expect(u[2]).toMatchObject({ name: names[2], next: true, lastRest: null });
     expect(u.filter((p) => p.last).length).toBe(1);
     expect(order()[0]).toBe(names[2]);
-    // 근태 평가 표에서 한눈에 보인다: 같은 조 · 구분끼리 이름 순서로 붙어 있고, 순번 · 지난번 · 다음 · 대체 먼저가 함께 온다
+    // 근태 평가 표에서 한눈에 보인다: 같은 조 · 구분끼리 순번 순서로 붙어 있고(직무코드가 없으면 이름 순서), 지난번 · 다음이 함께 온다
     const ev = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && r.group === 'W');
     expect(ev.map((r) => r.name)).toEqual(names);
     expect(ev.map((r) => r.turn!.no)).toEqual(names.map((_, i) => i + 1));

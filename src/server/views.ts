@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, owedRests, freeCodes, AUTO_REST, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, codeNo, owedRests, freeCodes, AUTO_REST, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -284,7 +284,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
   /** 반장이 보낸 수(구분별). 수가 정해진 구분만 */
   const sentNumbers = (factoryId: string, dt: string, sh: Shift) => PLACE_GROUPS.filter((g) => needSet(s, factoryId, dt, sh, g))
     .map((g) => ({ group: g, label: GROUP_LABEL[g], gender: GROUP_GENDER[g], need: groupNeed(s, factoryId, dt, sh, g) }));
-  // 휴무 순번: 같은 부서 · 조 · 구분 안에서 이름 순서대로 돈다
+  // 휴무 순번: 같은 부서 · 조 · 구분 안에서 양식 순서(직무코드 번호 순)대로 돈다
   const rot = new Map<string, Map<string, { turn: number; last: boolean; lastRest: string | null }>>();
   const turnOf = (p: Person | undefined) => {
     if (!p) return { turn: 999, restLast: false, lastRest: null as string | null };
@@ -427,7 +427,7 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
 // ───────────── 관리자: 휴무 순번(근태 평가 표에 함께 보여 준다) ─────────────
 
 /**
- * 인원이 남는 날 누가 쉴 차례인지: 부서 · 조 · 구분별로 이름 순서대로 세우고,
+ * 인원이 남는 날 누가 쉴 차례인지: 부서 · 조 · 구분별로 양식 순서(직무코드 번호 순)대로 세우고,
  * 지난번에 누구까지 쉬었는지(last)와 다음 차례(next)를 알려 준다.
  * owed = 회사 사정으로 쉬고 아직 대체근무로 갚지 않은 횟수(대체근무를 먼저 나올 사람).
  */
@@ -463,7 +463,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   const days = daysInMonth(month).filter((d) => d <= today);
   const absIn = s.absences.filter((a) => monthOf(a.date) === month && a.personId);
   const reqIn = s.requests.map((r) => ({ r, ab: s.absences.find((a) => a.id === r.absenceId) })).filter((x) => x.ab && monthOf(x.ab.date) === month);
-  // 휴무 순번(지금 기준): 같은 부서 · 조 · 구분 안에서 이름 순서. 지난번에 누구까지 쉬었는지와 다음 차례
+  // 휴무 순번(지금 기준): 같은 부서 · 조 · 구분 안에서 양식 순서(직무코드 번호 순). 지난번에 누구까지 쉬었는지와 다음 차례
   const turn = new Map(restView(s, now).units.flatMap((u) => u.people.map((x, i) => [x.id, { no: i + 1, last: x.last, next: x.next, lastRest: x.lastRest, owed: x.owed }] as const)));
   const groupOrder: Record<string, number> = { M: 0, W: 1, F: 2 };
   const rows = s.people.filter((p) => p.active).map((p) => {
@@ -498,10 +498,10 @@ export function evalView(s: State, now: number, q: { month?: string }) {
       rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
     };
   });
-  // 부서 → 조 → 구분 → 이름 순서: 같은 순번끼리 이름 순서대로 붙어 있어 누가 다음 차례인지 한눈에 보인다
+  // 「교대 근무표」 양식에 적힌 순서: 부서 → 조 → 남 · 여 → 직무코드 번호. 휴무 순번도 이 순서로 돌아서 「지난번」 바로 아래가 「다음」이다
   const fOrder = new Map(s.factories.map((f, i) => [f.name, i]));
   rows.sort((a, b) => (fOrder.get(a.factory) ?? 99) - (fOrder.get(b.factory) ?? 99) || a.crew.localeCompare(b.crew)
-    || groupOrder[a.group] - groupOrder[b.group] || a.name.localeCompare(b.name, 'ko'));
+    || groupOrder[a.group] - groupOrder[b.group] || codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko'));
   return { month, today, thisMonth: monthOf(today), rows };
 }
 

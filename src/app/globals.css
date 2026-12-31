@@ -516,3 +516,4 @@ table.grid.dept td.c-line{white-space:nowrap}
 .w-shift.night{background:var(--navy);color:#fff}
 /* 배치 화면 아래: 회사 사정 휴무 공지를 받은 사람과 확인 여부 */
 .avail-chip.wait{background:var(--surface-2);color:var(--text-2)}
+table.grid.eval td.code{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}

@@ -466,7 +466,7 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
   // 창을 연 뒤에 바뀐 인원(옮김 · 휴무)을 바로 반영한다
   const now = d.depts.find((x: Any) => x.factoryId === dep.factoryId)?.groups.find((y: Any) => y.group === g.group) ?? g;
   const left: number = now.diff;
-  // 휴무 순번대로: 다음 차례인 사람이 맨 위(같은 조 · 구분 안에서 이름 순서로 돈다)
+  // 휴무 순번대로: 다음 차례인 사람이 맨 위(같은 조 · 구분 안에서 직무코드 번호 순서로 돈다)
   const list = g.people.filter((p: Any) => !p.out && !p.tag).sort((a: Any, b: Any) => a.turn - b.turn || a.name.localeCompare(b.name, 'ko'));
   const [done, setDone] = useState<Record<string, string>>({});
   // 모자라는 곳(많이 모자라는 곳부터). BOX&운반은 남녀 모두, 품질검사는 여자만
@@ -492,7 +492,7 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
           </div>
         ) : <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>지금 모자라는 부서가 없어 옮길 곳이 없습니다.</p>}
         <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
-          휴무 순번(이름 순서)대로 보여 줍니다. 맨 위가 이번에 쉴 차례이고, 지난번에 마지막으로 쉰 사람은 맨 아래에 표시됩니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
+          휴무 순번(직무코드 번호 순서)대로 보여 줍니다. 맨 위가 이번에 쉴 차례이고, 지난번에 마지막으로 쉰 사람은 맨 아래에 표시됩니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
         </p>
         <div className="recs fit-scroll">
           {list.map((p: Any, i: number) => {

@@ -725,13 +725,22 @@ function firstRestOfMonth(s: State, p: Person, date: string) {
   return null;
 }
 
+/** 직무코드의 끝 번호(「PET1-AW3」 → 3). 직무코드 모양이 아니면 맨 뒤로 가도록 아주 큰 수 */
+export const codeNo = (empNo: string) => {
+  const m = empNo.trim().match(/^.+-[ABC][MW](\d+)$/i);
+  return m ? +m[1] : Number.MAX_SAFE_INTEGER;
+};
+
+/** 「교대 근무표」 양식에 적힌 순서: 직무코드 번호 순(1, 2, 3 …). 번호가 없거나 같으면 이름 순서 */
+export const byCode = (a: Person, b: Person) =>
+  codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : 1);
+
 /**
- * 휴무 순번: 인원이 남는 날은 같은 부서 · 조 · 구분 안에서 이름 순서대로 돌아가며 쉰다.
+ * 휴무 순번: 인원이 남는 날은 같은 부서 · 조 · 구분 안에서 양식에 적힌 순서(직무코드 번호 순)대로 돌아가며 쉰다.
  * last = 지난번에 마지막으로 쉰 사람(가장 최근에 회사 사정으로 쉰 사람), turn = 다음 차례까지 몇 번째인지(0 이 다음 차례).
  */
 export function restRotation(s: State, factoryId: string, crew: string, group: Group) {
-  const list = s.people.filter((p) => p.active && p.factoryId === factoryId && p.crew === crew && groupOfPerson(p) === group)
-    .sort((a, b) => a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : 1));
+  const list = s.people.filter((p) => p.active && p.factoryId === factoryId && p.crew === crew && groupOfPerson(p) === group).sort(byCode);
   const ids = new Set(list.map((p) => p.id));
   const lastOf = new Map<string, string>();
   const count = new Map<string, number>();
