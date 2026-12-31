@@ -4,6 +4,7 @@ import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, confirmBoard, decideLeave, FlowError, giveRest, placeForAbsence,
   placeGroup, placeManual, pruneSettings, seenNeed, seenNotice, setPlace, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
+  confirmDept, syncConfirm, setDayMark, EDIT_MARKS, type EditMark,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -385,6 +386,7 @@ export function adminAction(s: State, now: number, a: A): unknown {
   const result = runAdmin(s, now, a);
   touch(s);
   tidyGroups(s, now); // 다른 방법으로 인원이 찬 부서의 요청은 취소하고 닫는다
+  syncConfirm(s, now); // 확정한 교대를 고쳤으면 달라진 사람에게만 다시 알린다
   pruneSettings(s, seoul(now).date);
   return result;
 }
@@ -401,6 +403,28 @@ function runAdmin(s: State, now: number, a: A): unknown {
       seenNeed(s, dateOf(a.date), shiftOf(a.shift));
       return r;
     }
+    // 확정: 그 교대에 나오는 사람 모두에게 알린다(그 뒤에 고치면 달라진 사람에게만 다시 알린다)
+    case 'deptConfirm':
+      confirmDept(s, dateOf(a.date), shiftOf(a.shift), now);
+      return;
+    // 근태 평가 표에서 고친 칸을 한꺼번에 저장한다
+    case 'evalMarks': {
+      const list = Array.isArray(a.changes) ? (a.changes as A[]) : [];
+      if (!list.length) throw new FlowError('바꾼 칸이 없습니다.');
+      if (list.length > 400) throw new FlowError('한 번에 400칸까지만 저장할 수 있습니다.');
+      let changed = 0;
+      for (const c of list) {
+        const mark = String(c.mark ?? '') as EditMark;
+        if (!EDIT_MARKS.includes(mark)) throw new FlowError('주 · 야 · 휴 · 경 · 개 중에서 골라 주세요.');
+        if (setDayMark(s, { personId: String(c.personId ?? ''), date: dateOf(c.date), mark }, now)) changed++;
+      }
+      return { ok: true, changed };
+    }
+    // 근태 평가를 다음 달 휴무 순번에 반영할지(스위치)
+    case 'evalRotation':
+      s.settings.evalRotation = a.on === true;
+      touch(s);
+      return;
     // 자동 배치 뒤 고치기: 사람을 다른 사람으로 바꾼다
     case 'swapPerson':
       return swapPerson(s, { date: dateOf(a.date), shift: shiftOf(a.shift), personId: str(a.personId), withId: str(a.withId) }, now);

@@ -13,8 +13,8 @@ const person = (factory: string, crew: string, group: string, no: number, first 
 });
 const rows = [
   person('가공장', 'A', 'M', 4), person('가공장', 'A', 'M', 5),
-  person('가공장', 'A', 'W', 1, '휴'), person('가공장', 'A', 'W', 2, '결'), person('가공장', 'A', 'W', 3, '+N'),
-  person('가공장', 'B', 'M', 4, '회'), person('가공장', 'B', 'W', 1, '경'),
+  person('가공장', 'A', 'W', 1, '휴'), person('가공장', 'A', 'W', 2, '개'), person('가공장', 'A', 'W', 3, '+N'),
+  person('가공장', 'B', 'M', 4, '휴'), person('가공장', 'B', 'W', 1, '경'),
   person('나공장', 'A', 'W', 1),
 ];
 async function book() {
@@ -47,9 +47,9 @@ describe('근태 평가 엑셀(교대 근무표 양식 모양)', () => {
     for (const r of ['A5:A9', 'B5:B6', 'B7:B9', 'A10:A11']) expect(m.has(r), r).toBe(true);
     expect([ws.getCell('A5').value, ws.getCell('B5').value, ws.getCell('B7').value, ws.getCell('A10').value]).toEqual(['A', '운반포장', '검사원', 'B']);
     expect(['C5', 'D5', 'E5', 'F5', 'C7'].map((c) => ws.getCell(c).value)).toEqual(['남', 'T-AM4', '가나', '사람AM4', '여']);
-    // 1일 칸(G): 주 · 주 · 휴 · 결 · 대체 야 · 회 · 경
-    expect(['G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11'].map((c) => ws.getCell(c).value)).toEqual(['주', '주', '휴', '결', '야', '회', '경']);
-    expect(['G5', 'G7', 'G8', 'G9', 'G10', 'K5'].map((c) => fill(ws, c))).toEqual(['FFFFFF99', 'FFE6DCF5', 'FFF8C9C9', 'FFC9EECF', 'FFE3E6EA', 'FFDCE6F1']);
+    // 1일 칸(G): 주 · 주 · 휴(회사) · 개(개인) · 대체 야 · 휴 · 경
+    expect(['G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11'].map((c) => ws.getCell(c).value)).toEqual(['주', '주', '휴', '개', '야', '휴', '경']);
+    expect(['G5', 'G7', 'G8', 'G9', 'G11', 'K5'].map((c) => fill(ws, c))).toEqual(['FFFFFF99', 'FFE3E6EA', 'FFF8C9C9', 'FFC9EECF', 'FFE6DCF5', 'FFDCE6F1']);
     expect([ws.getCell('I5').value ?? '', fill(ws, 'I5')]).toEqual(['', undefined]); // 쉬는 날은 빈칸
     expect(ws.getCell('A10').border.top?.style).toBe('medium'); // 조가 바뀌는 줄은 굵은 선
   });

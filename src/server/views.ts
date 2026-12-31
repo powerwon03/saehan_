@@ -1,7 +1,7 @@
 // 화면에 내려 주는 데이터(읽기 전용). 근무자에게는 본인 데이터만 준다.
 import type { Person, Shift, State } from '@/lib/types';
 import {
-  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, codeNo, owedRests, freeCodes, AUTO_REST, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
+  boardId, deptPlaced, dutyOn, effectivePlan, groupMembers, groupNeed, needSet, restRotation, codeNo, dayMark, owedRests, freeCodes, AUTO_REST, groupOfPerson, groupOfPost, groupQuota, GROUPS, PLACE_GROUPS, isAvail, isGrp, isOut, ix, monthWorkDays,
   needOverride, needs, grpId, outInfo, personName, recommend, scheduledShift, standardFor, standbyPeople, weekHours, type Group,
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
@@ -290,7 +290,7 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
     if (!p) return { turn: 999, restLast: false, lastRest: null as string | null };
     const group = groupOfPerson(p);
     const key = `${p.factoryId}|${p.crew}|${group}`;
-    if (!rot.has(key)) rot.set(key, new Map(restRotation(s, p.factoryId, p.crew, group).map((x) => [x.person.id, { turn: x.turn, last: x.last, lastRest: x.lastRest }])));
+    if (!rot.has(key)) rot.set(key, new Map(restRotation(s, p.factoryId, p.crew, group, date).map((x) => [x.person.id, { turn: x.turn, last: x.last, lastRest: x.lastRest }])));
     const x = rot.get(key)!.get(p.id);
     return { turn: x?.turn ?? 999, restLast: !!x?.last, lastRest: x?.lastRest ?? null };
   };
@@ -389,6 +389,10 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
       .map((p) => ({ personId: p.id, name: p.name, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, group: groupOfPerson(p), gender: GROUP_GENDER[groupOfPerson(p)] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ko')),
     // 이 교대에 회사 사정으로 쉬게 된 사람과, 그 사람이 휴무 공지를 확인했는지
+    // 관리자가 이 교대를 「확정」한 시각(아직이면 null)과 그때 알린 사람 수, 휴무 순번에 근태 평가를 반영하는 중인지
+    confirmedAt: s.settings.deptConfirm?.[`${date}|${shift}`]?.at ?? null,
+    confirmedCount: Object.keys(s.settings.deptConfirm?.[`${date}|${shift}`]?.placed ?? {}).length,
+    evalRotation: !!s.settings.evalRotation,
     restNotices: s.absences.filter((a) => a.date === date && a.shift === shift && a.kind === 'rest' && a.personId && I.person.has(a.personId))
       .map((a) => ({
         personId: a.personId, name: I.person.get(a.personId)!.name, factory: I.factory.get(a.factoryId)?.name ?? '',
@@ -438,7 +442,7 @@ export function restView(s: State, now: number) {
     today,
     factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
     units: s.factories.flatMap((f) => crews.flatMap((crew) => PLACE_GROUPS.map((group) => {
-      const list = restRotation(s, f.id, crew, group);
+      const list = restRotation(s, f.id, crew, group, today);
       return {
         factoryId: f.id, factory: f.name, crew, group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
         people: list.map((x) => ({
@@ -485,19 +489,9 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     const rest = n('rest');
     const leaveOther = leaves.length - excused;
     // 날짜 칸(「교대 근무표」 양식 모양): 그 달 1일부터 말일까지 하루에 한 칸.
-    //  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무, 빠진 날은 결(결근 · 병가) · 휴(개인 휴무) · 경(경조사) · 회(회사 휴무), 쉬는 날은 빈칸.
+    //  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무, 쉬는 것은 개(개인 사정) · 휴(회사 사정) · 경(경조사) 세 가지, 원래 쉬는 날은 빈칸.
     //  지난 날은 기록대로, 앞날은 근무표와 이미 정해진 휴무 · 대체 근무대로 나온다
-    const cells = allDays.map((d) => {
-      const sched = scheduledShift(s, p, d);
-      const ab = I.absPD.get(`${p.id}|${d}`);
-      const kindOf = () => s.leaves.find((l) => l.personId === p.id && l.date === d && l.status === 'approved')?.kind ?? '';
-      if (ab?.kind === 'absent' || ab?.kind === 'sick') return '결'; // 병가는 따로 표시하지 않고 결근과 같이 적는다
-      if (ab?.kind === 'rest') return '회';
-      if (ab?.kind === 'leave' || (!ab && I.leavePD.has(`${p.id}|${d}`))) return EXCUSED_LEAVE.includes(kindOf()) ? '경' : '휴';
-      const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
-      if (a) return `${a.source === 'sub' || !sched ? '+' : ''}${a.shift === 'day' ? 'D' : 'N'}`;
-      return sched ? (sched === 'day' ? 'D' : 'N') : '';
-    });
+    const cells = allDays.map((d) => dayMark(s, p, d));
     const req = reqIn.filter((x) => x.r.personId === p.id);
     const accepted = req.filter((x) => x.r.status === 'accepted').length;
     const refused = req.filter((x) => x.r.status === 'declined').length;
@@ -524,7 +518,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   };
   rows.sort((a, b) => (fOrder.get(a.factory) ?? 99) - (fOrder.get(b.factory) ?? 99) || a.crew.localeCompare(b.crew)
     || sexOf(a) - sexOf(b) || codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko'));
-  return { month, today, thisMonth: monthOf(today), days: allDays.map((d) => ({ date: d, day: +d.slice(8), dow: dow(d) })), rows };
+  return { month, today, thisMonth: monthOf(today), evalRotation: !!s.settings.evalRotation, days: allDays.map((d) => ({ date: d, day: +d.slice(8), dow: dow(d) })), rows };
 }
 
 // ───────────── 관리자: 주 단위 생산계획 ─────────────
@@ -598,6 +592,8 @@ export function workerView(s: State, now: number, personId: string) {
       status: ab ? (ab.kind === 'leave' || ab.kind === 'rest' ? 'leave' : 'absent') : leave ? 'leave' : duty ? 'work' : 'off',
       // 원래 근무일인지(그 교대), 회사 사정으로 쉬게 된 날인지
       sched, companyRest: ab?.kind === 'rest',
+      // 쉬는 이유: 개(개인 사정) · 휴(회사 사정) · 경(경조사). 근태 평가 표와 같은 값
+      mark: dayMark(s, p, d),
       leaveId: lv?.id ?? null, leaveStatus: lv?.status ?? null,
       // 근무일(내일부터 한 달)에만 휴무를 신청할 수 있다. 이미 신청했거나 빠지기로 된 날은 안 된다
       canLeave: !!sched && !ab && d > todayDate && d <= addDays(todayDate, AVAIL_DAYS) && (!lv || lv.status === 'rejected'),
@@ -649,13 +645,15 @@ export function workerView(s: State, now: number, personId: string) {
   });
 
   return {
-    me: { id: p.id, name: p.name, lang: p.lang, empNo: p.empNo },
+    // 이름 옆에 보여 주는 소속 회사 · 근무 부서 · 조
+    me: { id: p.id, name: p.name, lang: p.lang, empNo: p.empNo, company: p.affiliation ?? '', factoryId: p.factoryId, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew },
     now: new Date(now).toISOString(),
     today: {
       date, shift,
       times: shift ? shiftTimes(s, shift) : null,
       status: abs ? (abs.kind === 'leave' || abs.kind === 'rest' ? 'leave' : 'absent') : shift ? 'work' : 'off',
       companyRest: abs?.kind === 'rest',
+      mark: dayMark(s, p, date),
       place: confirmed && asg ? place(asg.factoryId, asg.postId) : null,
       factoryId,
       factory: I.factory.get(factoryId)?.name ?? '',
@@ -672,7 +670,10 @@ export function workerView(s: State, now: number, personId: string) {
     // 아직 확인하지 않은 일정 변동 알림(회사 사정 휴무, 다시 나오는 날, 쉬는 날 근무, 대체 근무 취소). 지난 날짜 것은 보여 주지 않는다
     notices: (s.settings.notices ?? []).filter((n) => n.personId === p.id && !n.seenAt && n.date >= addDays(todayDate, -1))
       .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))
-      .map((n) => ({ id: n.id, kind: n.kind, date: n.date, shift: n.shift, times: shiftTimes(s, n.shift) })),
+      .map((n) => ({
+        id: n.id, kind: n.kind, date: n.date, shift: n.shift, times: shiftTimes(s, n.shift),
+        factoryId: n.factoryId ?? null, factory: n.factoryId ? I.factory.get(n.factoryId)?.name ?? '' : '',
+      })),
     // 오늘 이후의 내 휴무 신청
     leaves: s.leaves.filter((l) => l.personId === p.id && l.date >= todayDate)
       .sort((a, b) => (a.date < b.date ? -1 : 1)).map((l) => ({ id: l.id, date: l.date, status: l.status, kind: l.kind })),

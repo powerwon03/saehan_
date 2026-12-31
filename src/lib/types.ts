@@ -170,9 +170,15 @@ export interface LeaveRequest {
 export interface Notice {
   id: string;
   personId: string;
-  kind: 'rest' | 'back' | 'work' | 'cancel';
+  /**
+   * rest 회사 사정 휴무 · back 다시 나오는 날 · work 쉬는 날 근무 · cancel 대체 근무 취소
+   * confirm 근무 확정(관리자가 「확정」을 눌렀거나, 확정 뒤에 새로 들어갔거나 부서가 바뀜) · unset 확정된 근무에서 빠짐
+   */
+  kind: 'rest' | 'back' | 'work' | 'cancel' | 'confirm' | 'unset';
   date: string;
   shift: Shift;
+  /** 확정 알림일 때 나갈 부서 */
+  factoryId?: string;
   at: string;
   seenAt?: string;
 }
@@ -255,6 +261,16 @@ export interface Settings {
   deptDone?: Record<string, string>;
   /** 근로자에게 보낸 일정 변동 알림(최근 것만 남긴다) */
   notices?: Notice[];
+  /**
+   * 관리자가 「확정」을 누른 교대. 키 = 날짜|교대. at = 누른 시각, placed = 그때 나오기로 된 사람 → 나갈 부서.
+   * 확정 뒤에도 고칠 수 있고, 고치면 달라진 사람에게만 다시 알린다(placed 를 지금 명단으로 바꿔 둔다).
+   */
+  deptConfirm?: Record<string, { at: string; placed: Record<string, string> }>;
+  /**
+   * 한 달 근태 평가를 다음 달 휴무 순번에 반영할지(관리자가 켜고 끈다. 기본은 끔 = 직무코드 번호 순서).
+   * 켜면 지난달에 개인 사정으로 빠진 날이 적은 사람 → 대체 근무를 많이 나온 사람 순서로 먼저 쉰다.
+   */
+  evalRotation?: boolean;
 }
 
 export interface State {

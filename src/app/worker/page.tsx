@@ -62,7 +62,17 @@ export default function Worker() {
   const whyText = (kind: string) => { const k = WHY.find(([v]) => v === kind)?.[1]; return k ? t(k) : ''; };
   const fmt = (d: string) => `${md(d)} (${weekday(lang, dow(d))})`;
   const STATUS: Record<string, string> = { pending: t('pending'), approved: t('approved'), rejected: t('rejected') };
-  const NOTICE: Record<string, DictKey> = { rest: 'noticeRest', back: 'noticeBack', work: 'noticeWork', cancel: 'noticeCancel' };
+  const NOTICE: Record<string, DictKey> = { rest: 'noticeRest', back: 'noticeBack', work: 'noticeWork', cancel: 'noticeCancel', confirm: 'noticeConfirm', unset: 'noticeUnset' };
+  /** 쉬는 이유는 세 가지뿐: 회사 사정(휴무) · 경조사 · 개인 사정. 원래 쉬는 날은 fallback 글자 */
+  const restMark = (x: Any, fallback: DictKey) => (x.mark === '휴' ? t('companyRest') : x.mark === '경' ? t('whyFamily') : x.mark === '개' ? t('whyPersonal') : t(fallback));
+  /** 이름 아래에 적는 소속 회사 · 근무 부서 · 조 */
+  const meLine = [v.me.company, factory(v.me.factoryId, v.me.factory), v.me.crew === 'DAY' ? t('day') : t('crewOf', { crew: v.me.crew })].filter(Boolean);
+  const who = (
+    <div className="w-who">
+      <span className="w-name">{t('hello', { name: v.me.name })}</span>
+      <span className="w-me">{meLine.map((x) => <i key={x}>{x}</i>)}</span>
+    </div>
+  );
   const serverNow = () => Date.parse(v.now) + (Date.now() - fetchedAt.current);
 
   async function send(body: Any, done?: (result: string) => void) {
@@ -119,13 +129,14 @@ export default function Worker() {
     return (
       <div className="w-wrap">
         {top}
-        <h1 className="w-title">{t('monthView')}</h1>
+        {who}
+        <h1 className="w-title" style={{ marginTop: 10 }}>{t('monthView')}</h1>
         <p className="w-note" style={{ textAlign: 'left', margin: '0 0 12px' }}>{t('calHint')}</p>
         <div className="w-cal-head">{[0, 1, 2, 3, 4, 5, 6].map((n) => <span key={n}>{weekday(lang, n)}</span>)}</div>
         <div className="w-days w-week w-cal">
           {Array.from({ length: first }, (_, i) => <span key={`b${i}`} />)}
           {v.cal.map((x: Any, i: number) => {
-            const mark = x.status === 'work' ? t(x.shift) : x.companyRest ? t('companyRest') : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+            const mark = x.status === 'work' ? t(x.shift) : restMark(x, 'off');
             const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.canAvail ? 'can' : '', x.leaveStatus === 'pending' ? 'asked' : '',
               i === 0 ? 'now' : '', pick === x.date ? 'sel' : ''].join(' ');
             return (
@@ -144,7 +155,7 @@ export default function Worker() {
               <strong>{fmt(picked.date)}</strong>
               {picked.status === 'work'
                 ? <span><span className={`w-shift ${picked.shift}`}>{t(picked.shift)}</span> {factory(picked.factoryId, picked.factory)}</span>
-                : <span className="muted">{picked.companyRest ? t('companyRest') : picked.status === 'leave' ? t('dayOff') : picked.status === 'absent' ? t('absentMark') : t('restDay')}</span>}
+                : <span className="muted">{restMark(picked, 'restDay')}</span>}
             </div>
             {/* 쉬는 날: 대체 근무 신청 */}
             {picked.canAvail && (
@@ -254,19 +265,19 @@ export default function Worker() {
   return (
     <div className="w-wrap">
       {top}
-      <div className="w-name">{t('hello', { name: v.me.name })}</div>
+      {who}
       {/* 일정이 바뀌었다는 알림: 회사 사정 휴무, 다시 나오는 날, 쉬는 날 근무, 대체 근무 취소. 「확인했어요」를 누르면 없어진다 */}
       {v.notices.map((n: Any) => (
         <div key={n.id} className={`w-notice ${n.kind}`} role="alert">
           <div className="w-notice-tag">{t('noticeTitle')}</div>
           <div className="w-notice-when">{fmt(n.date)} <span className={`w-shift ${n.shift}`}>{t(n.shift)}</span> {n.times.start} ~ {n.times.end}</div>
-          <div className="w-notice-msg">{t(NOTICE[n.kind])}</div>
+          <div className="w-notice-msg">{t(NOTICE[n.kind])}{n.kind === 'confirm' && n.factoryId ? ` · ${factory(n.factoryId, n.factory)}` : ''}</div>
           <button className="w-btn primary" style={{ marginBottom: 0 }} disabled={busy} onClick={() => send({ type: 'noticeSeen', id: n.id })}>{t('noticeOk')}</button>
         </div>
       ))}
       <div className="w-label">{t('todayWork')} · {fmt(today.date)}</div>
       {reported ? (
-        <div className="w-card off"><div className="w-big">{today.companyRest ? t('noticeRest') : t('alreadyReported')}</div></div>
+        <div className="w-card off"><div className="w-big">{today.companyRest ? t('noticeRest') : restMark(today, 'alreadyReported')}</div></div>
       ) : today.shift ? (
         <div className={`w-card ${today.shift}`}>
           <span className="chip">{t(today.shift)}</span>
@@ -276,13 +287,10 @@ export default function Worker() {
       ) : (
         <div className="w-card off"><div className="w-big">{t('noWorkToday')}</div></div>
       )}
-      {today.shift && !reported && (today.canReport
-        ? <button className="w-btn danger big" disabled={busy} onClick={() => send({ type: 'report' }, () => setView({ k: 'done', msg: 'reported', sub: 'reportedSub', undo: true }))}>{t('cantGo')}</button>
-        : <p className="w-note warn">{t('deadlinePassed')}</p>)}
       <div className="w-label" style={{ marginTop: 6 }}>{t('week')}</div>
       <div className="w-days w-week">
         {v.week.map((x: Any) => {
-          const mark = x.status === 'work' ? t(x.shift) : x.companyRest ? t('companyRest') : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+          const mark = x.status === 'work' ? t(x.shift) : restMark(x, 'off');
           const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.date === today.date ? 'now' : ''].join(' ');
           // 보기만 하는 칸이다. 대체 근무 신청은 아래 「대체 근무 신청」 창에서 한다
           return (

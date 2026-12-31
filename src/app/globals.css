@@ -85,6 +85,10 @@ grid-template-columns:1fr}
 .w-title{margin:14px 0 10px}
 .w-name,.w-title{font-size:19px;font-weight:800;color:var(--navy)}
 .w-name{margin-top:14px}
+.w-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:14px}
+.w-who .w-name{margin-top:0}
+.w-me{display:inline-flex;flex-wrap:wrap;gap:5px}
+.w-me i{font-style:normal;font-size:13px;font-weight:700;color:var(--navy);background:#e8edf7;border-radius:999px;padding:3px 9px;white-space:nowrap}
 .w-label{font-size:14px;color:var(--text-2);font-weight:600;margin:2px 0 10px}
 .w-card{border-radius:14px;padding:16px 18px;margin-bottom:14px;background:var(--navy-soft)}
 .w-card.day{background:var(--day);color:var(--day-ink)}
@@ -549,3 +553,32 @@ table.grid.eval.sheet td.c-rest{background:#e3e6ea;color:#4a5468}
 .eval-key i.c-absent{background:#f8c9c9;color:#a01414}
 .eval-key i.c-leave{background:#e6dcf5;color:#4b2a86}
 .eval-key i.c-rest{background:#e3e6ea;color:#4a5468}
+.w-notice.confirm{background:#e6f6ea;border-color:#2e9e4f}
+.w-notice.confirm .w-notice-tag{color:#0b6b2a}
+
+/* 근태 평가: 칸 바꾸기 · 저장 · 휴무 순번 반영 스위치 */
+table.grid.eval.sheet td.dc{cursor:pointer}
+table.grid.eval.sheet td.dc:hover{box-shadow:inset 0 0 0 2px #1b2a52}
+table.grid.eval.sheet td.dc.edited{box-shadow:inset 0 0 0 3px #e0892b}
+.eval-actions{margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap}
+.eval-tip{color:#8a5a00;font-weight:600}
+.eval-switch{display:flex;gap:12px;align-items:center;margin:0 0 12px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.eval-switch.on{background:#e6f6ea;border-color:#2e9e4f}
+.eval-switch strong{display:block;font-size:14px}
+.eval-switch small{display:block;font-size:12.5px;color:#4a5468;margin-top:2px}
+.eval-switch .sw{flex:none;width:52px;height:30px;border-radius:999px;border:0;background:#b9c2d3;position:relative;cursor:pointer;padding:0}
+.eval-switch .sw i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
+.eval-switch.on .sw{background:#2e9e4f}
+.eval-switch.on .sw i{left:25px}
+.eval-veil{position:fixed;inset:0;z-index:40}
+.eval-menu{position:fixed;z-index:41;display:flex;gap:6px;align-items:center;flex-wrap:wrap;max-width:292px;padding:8px 10px;background:#fff;border:1px solid #b9c2d3;border-radius:10px;box-shadow:0 8px 24px rgba(20,30,60,.22)}
+.eval-menu .who{flex:1 1 100%;font-size:12.5px;font-weight:700;color:#1b2a52}
+.eval-menu .pick{min-width:36px;height:34px;padding:0 8px;border:1px solid #d5dbe6;border-radius:6px;font-size:14px;font-weight:700;cursor:pointer;background:#fff}
+.eval-menu .pick.c-day{background:#ffff99;color:#3d3500}
+.eval-menu .pick.c-night{background:#dce6f1;color:#1b2a52}
+.eval-menu .pick.c-absent{background:#f8c9c9;color:#a01414}
+.eval-menu .pick.c-leave{background:#e6dcf5;color:#4b2a86}
+.eval-menu .pick.c-rest{background:#e3e6ea;color:#4a5468}
+.eval-menu .pick.back{border-style:dashed;color:#4a5468;font-weight:600}
+/* 배치: 확정 */
+.confirm-ok{display:inline-flex;align-items:center;gap:6px;padding:0 12px;min-height:36px;border-radius:8px;background:#e6f6ea;color:#0b6b2a;font-weight:700;font-size:13.5px;white-space:nowrap}

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { get, qs, type Any } from '../client';
 import type { TabProps } from './page';
-import { COMPANY_NAME, CREW_SHORT, FLAG_LABEL, KIND_LABEL, md } from '@/lib/labels';
+import { COMPANY_NAME, CREW_SHORT, FLAG_LABEL, KIND_LABEL, SHIFT_LABEL, md } from '@/lib/labels';
 import { addDays } from '@/lib/dates';
 
 const EXCEPTIONS: [string, string][] = [['absent', '결근'], ['sick', '병가'], ['early', '조퇴'], ['late', '지각']];
@@ -86,6 +86,11 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
   const now = (g: Any) => (d.placed && g.set ? g.count : g.expected);
   const seen = () => act({ type: 'seenNeed', date: d.date, shift: d.shift });
   const auto = () => act({ type: 'autoDept', date: d.date, shift: d.shift }, d.placed ? '부서별 인원을 다시 맞췄습니다.' : '자동 배치했습니다.');
+  // 확정: 그 교대에 나오는 근무자 모두에게 알린다. 확정한 뒤에도 고칠 수 있고, 고치면 달라진 사람에게만 다시 알림이 간다.
+  // (반장의 라인 배치는 이 확정 뒤에 하게 된다. 라인 배치 화면은 아직 없다)
+  const confirmNow = () => confirm(`${md(d.date)} ${SHIFT_LABEL[d.shift as 'day']} 배치를 확정하고, 나오는 근무자 모두에게 알릴까요?\n확정한 뒤에도 고칠 수 있고, 고치면 달라진 사람에게만 다시 알립니다.`)
+    && act({ type: 'deptConfirm', date: d.date, shift: d.shift }, '확정했습니다. 근무자에게 알렸습니다.');
+  const clock = (isoText: string) => new Date(isoText).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
   /** 배치표를 글로 만든다(실제 양식과 같은 순서: 부서 → 남 BOX&운반 / 여 품질검사) */
   const text = () => [
@@ -169,11 +174,16 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
           {d.placed
             ? <button className="btn" onClick={auto} title="자동으로 보낸 지원을 되돌리고 부서별 인원을 다시 맞춥니다">다시 자동 배치</button>
             : <button className="btn btn-primary" style={{ minHeight: 44, fontSize: 16 }} onClick={auto}>자동 배치</button>}
+          {d.placed && (d.confirmedAt
+            ? <span className="confirm-ok" title="확정한 뒤에 고치면 달라진 근무자에게만 다시 알림이 갑니다">✓ 확정됨 · {clock(d.confirmedAt)} · {d.confirmedCount}명</span>
+            : <button className="btn btn-primary" style={{ minHeight: 44, fontSize: 16 }} onClick={confirmNow} title="나오는 근무자 모두에게 근무 확정을 알립니다">확정</button>)}
         </div>
       </div>
       <p className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
         {d.placed
-          ? '자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다.'
+          ? `자동 배치한 결과는 고칠 수 있습니다. 이름을 누르면 바꿀 수 있는 다른 사람이 뜨고, 고르면 그 사람으로 바뀝니다. ${d.confirmedAt
+            ? '확정한 교대입니다. 지금 고치면 달라진 근무자에게만 다시 알림이 갑니다.'
+            : '다 고쳤으면 「확정」을 눌러 근무자에게 알려 주세요.'}`
           : '「자동 배치」를 누르면 반장이 인원수를 보낸 부서만, 보낸 수만큼 배치됩니다. 아직 안 보낸 부서는 비워 둡니다.'}
       </p>
 
@@ -492,7 +502,7 @@ function RestDialog({ d, dlg, act, onClose }: { d: Any; dlg: Any; act: TabProps[
           </div>
         ) : <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>지금 모자라는 부서가 없어 옮길 곳이 없습니다.</p>}
         <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
-          휴무 순번(직무코드 번호 순서)대로 보여 줍니다. 맨 위가 이번에 쉴 차례이고, 지난번에 마지막으로 쉰 사람은 맨 아래에 표시됩니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
+          휴무 순번({d.evalRotation ? '지난달 근태 순서: 개인 사정으로 빠진 날이 적은 사람 → 대체 근무를 많이 나온 사람' : '직무코드 번호 순서'})대로 보여 줍니다. 맨 위가 이번에 쉴 차례이고, 지난번에 마지막으로 쉰 사람은 맨 아래에 표시됩니다. {target && '「옮기기」를 누르면 그 사람이 모자라는 곳으로 가고(「지원」 표시), '}「휴무 부여」를 누르면 오늘 쉬는 것으로 바뀌어 근무자 화면에도 표시됩니다(근태 평가에서는 빠진 날로 세지 않습니다).
         </p>
         <div className="recs fit-scroll">
           {list.map((p: Any, i: number) => {

@@ -10,7 +10,7 @@ export interface EvalSheetDay { date: string; day: number; dow: number }
 export interface EvalSheetRow {
   factory: string; crew: string; group: string; groupLabel: string; gender: string;
   empNo: string; company: string; name: string;
-  /** 날짜 칸: D · N · +D · +N · 결 · 휴 · 경 · 회 · '' */
+  /** 날짜 칸: D · N · +D · +N · 개 · 휴 · 경 · '' */
   cells: string[];
 }
 export interface EvalSheetInput { month: string; days: EvalSheetDay[]; rows: EvalSheetRow[] }
@@ -25,10 +25,10 @@ export const MARK: Record<string, { text: string; fill: string; color: string }>
   N: { text: '야', fill: 'FFDCE6F1', color: 'FF1B2A52' },
   '+D': { text: '주', fill: 'FFC9EECF', color: 'FF0B6B2A' },
   '+N': { text: '야', fill: 'FFC9EECF', color: 'FF0B6B2A' },
-  결: { text: '결', fill: 'FFF8C9C9', color: 'FFA01414' },
-  휴: { text: '휴', fill: 'FFE6DCF5', color: 'FF4B2A86' },
+  // 쉬는 것은 세 가지: 개(개인 사정) · 휴(회사 사정) · 경(경조사)
+  개: { text: '개', fill: 'FFF8C9C9', color: 'FFA01414' },
+  휴: { text: '휴', fill: 'FFE3E6EA', color: 'FF4A5468' },
   경: { text: '경', fill: 'FFE6DCF5', color: 'FF4B2A86' },
-  회: { text: '회', fill: 'FFE3E6EA', color: 'FF4A5468' },
 };
 const KIND: Record<string, string> = { M: '운반포장', W: '검사원' };
 const CREW_FILL = ['FFDDEBF7', 'FFE2EFDA', 'FFFFF2CC', 'FFF2F2F2'];

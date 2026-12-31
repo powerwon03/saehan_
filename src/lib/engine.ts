@@ -3,9 +3,9 @@
 import type {
   Absence, Assignment, AssignSource, Board, Factory, Gender, Person, PlanCell, Post, Product, Shift, Standard, State,
 } from './types';
-import { addDays, iso, weekStart } from './dates';
+import { addDays, addMonths, daysInMonth, iso, monthOf, weekStart } from './dates';
 import { crewShift } from './calendar';
-import { LINE_ROLE } from './labels';
+import { EXCUSED_LEAVE, LINE_ROLE } from './labels';
 
 export const boardId = (date: string, shift: Shift, factoryId: string) => `${date}|${shift}|${factoryId}`;
 export const uid = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
@@ -283,6 +283,37 @@ export function dutyOn(s: State, p: Person, date: string): Shift | null {
   if (a?.length) return a[0].shift;
   if (unavailable(s, p, date)) return null;
   return scheduledShift(s, p, date);
+}
+
+/**
+ * 하루의 근태 표시(근태 평가 표 · 근무자 달력이 같이 쓴다).
+ *  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무,
+ *  쉬는 것은 세 가지뿐: 개(개인 사정: 결근 · 병가 · 개인 휴무) · 휴(회사 사정 휴무) · 경(경조사). 원래 쉬는 날은 ''.
+ */
+export type DayMark = 'D' | 'N' | '+D' | '+N' | '개' | '휴' | '경' | '';
+export function dayMark(s: State, p: Person, date: string): DayMark {
+  const I = ix(s);
+  const sched = scheduledShift(s, p, date);
+  const ab = I.absPD.get(pd(p.id, date));
+  if (ab?.kind === 'rest') return '휴';
+  if (ab || I.leavePD.has(pd(p.id, date))) {
+    const kind = s.leaves.find((l) => l.personId === p.id && l.date === date && l.status === 'approved')?.kind ?? '';
+    return EXCUSED_LEAVE.includes(kind) ? '경' : '개';
+  }
+  const a = I.asgPD.get(pd(p.id, date))?.[0];
+  if (a) return `${a.source === 'sub' || !sched ? '+' : ''}${a.shift === 'day' ? 'D' : 'N'}` as DayMark;
+  return sched ? (sched === 'day' ? 'D' : 'N') : '';
+}
+
+/** 한 달의 근태 성적(휴무 순번에 쓴다): 개인 사정으로 빠진 날 수와 대체 근무를 나온 횟수 */
+export function monthScore(s: State, p: Person, month: string) {
+  let personal = 0, subs = 0;
+  for (const d of daysInMonth(month)) {
+    const m = dayMark(s, p, d);
+    if (m === '개') personal++;
+    else if (m === '+D' || m === '+N') subs++;
+  }
+  return { personal, subs };
 }
 
 /** 그 주(월~일)에 일한·일할 교대 수 × 교대 1회 인정 시간 */
@@ -739,8 +770,18 @@ export const byCode = (a: Person, b: Person) =>
  * 휴무 순번: 인원이 남는 날은 같은 부서 · 조 · 구분 안에서 양식에 적힌 순서(직무코드 번호 순)대로 돌아가며 쉰다.
  * last = 지난번에 마지막으로 쉰 사람(가장 최근에 회사 사정으로 쉰 사람), turn = 다음 차례까지 몇 번째인지(0 이 다음 차례).
  */
-export function restRotation(s: State, factoryId: string, crew: string, group: Group) {
+export function restRotation(s: State, factoryId: string, crew: string, group: Group, date?: string) {
   const list = s.people.filter((p) => p.active && p.factoryId === factoryId && p.crew === crew && groupOfPerson(p) === group).sort(byCode);
+  // 근태 평가 반영(스위치를 켰을 때): 그 달의 순서를 지난달 성적으로 다시 매긴다.
+  //  개인 사정으로 빠진 날이 적은 사람 → 대체 근무를 많이 나온 사람 → 직무코드 번호. 근태가 나쁜 사람은 뒤로 가서 나중에 쉰다.
+  //  달이 바뀌면 맨 앞사람부터 다시 시작하고, 그 달 안에서는 마지막으로 쉰 사람 다음으로 이어진다.
+  const month = s.settings.evalRotation && date ? monthOf(date) : '';
+  const score = new Map<string, { personal: number; subs: number }>();
+  if (month) {
+    const prev = addMonths(month, -1);
+    for (const p of list) score.set(p.id, monthScore(s, p, prev));
+    list.sort((x, y) => score.get(x.id)!.personal - score.get(y.id)!.personal || score.get(y.id)!.subs - score.get(x.id)!.subs || byCode(x, y));
+  }
   const ids = new Set(list.map((p) => p.id));
   const lastOf = new Map<string, string>();
   const count = new Map<string, number>();
@@ -749,11 +790,14 @@ export function restRotation(s: State, factoryId: string, crew: string, group: G
     if (a.kind !== 'rest' || !ids.has(a.personId)) continue;
     if ((lastOf.get(a.personId) ?? '') < a.date) lastOf.set(a.personId, a.date);
     count.set(a.personId, (count.get(a.personId) ?? 0) + 1);
+    if (month && monthOf(a.date) !== month) continue;
     if (!last || a.date > last.date || (a.date === last.date && a.createdAt > last.createdAt)) last = a;
   }
   const at = last ? list.findIndex((p) => p.id === last!.personId) : -1;
   return list.map((p, i) => ({
     person: p, lastRest: lastOf.get(p.id) ?? null, rests: count.get(p.id) ?? 0,
     last: i === at, turn: (i - at - 1 + list.length) % list.length,
+    // 근태 평가 반영 중일 때만: 지난달 성적
+    score: score.get(p.id) ?? null,
   }));
 }

@@ -697,17 +697,17 @@ describe('근로자 관리', () => {
 
     const v = evalView(s, seoulMs(D, '21:00'), { month: '2025-04' });
     const row = (id: string) => v.rows.find((r) => r.id === id)!;
-    // 날짜 칸(「교대 근무표」 양식 모양): 한 달 30칸, 근무일은 D · N, 빠진 날은 결(병가도 결) · 휴 · 경 · 회, 쉬는 날 대체 근무는 +D · +N
+    // 날짜 칸(「교대 근무표」 양식 모양): 한 달 30칸, 근무일은 D · N, 쉬는 것은 개(개인 사정: 결근 · 병가 · 개인 휴무) · 휴(회사 사정) · 경(경조사) 세 가지, 쉬는 날 대체 근무는 +D · +N
     expect(v.days.map((x) => x.day)).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
     expect(v.days[26]).toEqual({ date: '2025-04-27', day: 27, dow: 0 });
     const cell = (id: string, date: string) => row(id).cells[+date.slice(8) - 1];
     expect(v.rows.every((r) => r.cells.length === 30)).toBe(true);
-    expect([cell(x.id, '2025-04-27'), cell(y.id, '2025-04-27'), cell(h.id, '2025-04-27'), cell(z, D)]).toEqual(['결', '경', '휴', '+D']);
+    expect([cell(x.id, '2025-04-27'), cell(y.id, '2025-04-27'), cell(h.id, '2025-04-27'), cell(z, D)]).toEqual(['개', '경', '개', '+D']);
     expect(row(crew[5].id).cells).toEqual(v.days.map((d) => ({ day: 'D', night: 'N', off: '' })[scheduledShift(s, crew[5], d.date) ?? 'off']));
     reportAbsence(s, { personId: crew[3].id, date: D, shift: 'day', kind: 'sick', reportedBy: 'self' }, NOW);
-    expect(evalView(s, NOW, { month: '2025-04' }).rows.find((r) => r.id === crew[3].id)!.cells[27]).toBe('결');
+    expect(evalView(s, NOW, { month: '2025-04' }).rows.find((r) => r.id === crew[3].id)!.cells[27]).toBe('개');
     giveRest(s, { personId: crew[4].id, date: D, shift: 'day' }, NOW);
-    expect(evalView(s, NOW, { month: '2025-04' }).rows.find((r) => r.id === crew[4].id)!.cells[27]).toBe('회');
+    expect(evalView(s, NOW, { month: '2025-04' }).rows.find((r) => r.id === crew[4].id)!.cells[27]).toBe('휴');
     const base = row(crew[5].id);
     expect(base).toMatchObject({ absent: 0, excused: 0, extra: 0, asked: 0, rate: 100 });
     expect(base.worked).toBe(base.scheduled);

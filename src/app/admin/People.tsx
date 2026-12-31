@@ -76,7 +76,7 @@ export default function People({ act, refresh, say, go }: TabProps) {
       )}
 
       {view === 'eval' ? (
-        <Eval refresh={refresh} say={say} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
+        <Eval refresh={refresh} say={say} act={act} factory={d.factories.find((f: Any) => f.id === factory)?.name ?? ''} find={find} />
       ) : (
         <div className="table-scroll">
           <table className="grid people-grid">

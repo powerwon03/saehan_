@@ -5,7 +5,7 @@ import type {
  Notice,
 } from './types';
 import {
-  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation, AUTO_REST,
+  boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation, AUTO_REST, dayMark, PLACE_GROUPS,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
 import { addDays, iso, seoul, seoulMs } from './dates';
@@ -22,14 +22,14 @@ export function notify(s: State, personId: string | null, body: string, channel:
 
 const MAX_NOTICES = 400;
 /** 서로 지우는 알림: 쉬라고 했다가 다시 나오라고 하면(또는 그 반대) 아직 안 본 앞의 알림과 함께 없앤다 */
-const UNDOES: Record<Notice['kind'], Notice['kind']> = { rest: 'back', back: 'rest', work: 'cancel', cancel: 'work' };
+const UNDOES: Partial<Record<Notice['kind'], Notice['kind']>> = { rest: 'back', back: 'rest', work: 'cancel', cancel: 'work' };
 
 /**
  * 근로자에게 일정 변동을 알린다: 화면 안 알림(settings.notices)을 남기고, 보낼 글(messages, channel 'push')도 함께 적는다.
  * 문자 · 알림톡을 붙일 때는 이 함수가 남기는 'push' 메시지를 발송하면 된다(지금은 발송하지 않는다).
  * 같은 사람 · 같은 날 · 같은 교대의 알림은 마지막 것만 남긴다.
  */
-export function sendNotice(s: State, o: { personId: string; kind: Notice['kind']; date: string; shift: Shift }, now: number, body: string) {
+export function sendNotice(s: State, o: { personId: string; kind: Notice['kind']; date: string; shift: Shift; factoryId?: string }, now: number, body: string) {
   notify(s, o.personId, body, 'push', now);
   const all = s.settings.notices ?? [];
   const prev = all.find((n) => n.personId === o.personId && n.date === o.date && n.shift === o.shift);
@@ -331,6 +331,149 @@ export function giveRest(s: State, o: { personId: string; date: string; shift: S
   return ab;
 }
 
+// ───────────── 근태 평가 표에서 하루를 바꾸기(관리자) ─────────────
+
+/** 관리자가 근태 평가 칸에 넣을 수 있는 값: 주 · 야 · 휴(회사 사정) · 경(경조사) · 개(개인 사정) · ''(쉬는 날로 되돌림) */
+export type EditMark = 'D' | 'N' | '휴' | '경' | '개' | '';
+export const EDIT_MARKS: EditMark[] = ['D', 'N', '휴', '경', '개', ''];
+const EDIT_REASON = '근태 수정';
+
+/**
+ * 근태 평가 표의 한 칸을 바꾼다. 따로 덮어쓰는 값을 두지 않고 원래 기록(결근 · 휴무 · 배치)을 고치므로
+ * 배치 화면 · 근무자 화면 · 휴무 순번이 모두 같은 값으로 따라온다.
+ *  · 주 / 야: 빠지는 것으로 되어 있으면 되돌린다. 쉬는 날이거나 다른 교대인 날이면 그 교대에 대체 근무로 넣는다.
+ *  · 휴 / 경 / 개: 근무일(또는 대체 근무를 나오기로 한 날)에만 넣을 수 있다. 그날 근무에서 빠진다.
+ *  · 빈칸: 쉬는 날에 넣어 둔 대체 근무를 뺀다.
+ * 바뀐 것이 있으면 true.
+ */
+export function setDayMark(s: State, o: { personId: string; date: string; mark: EditMark }, now: number) {
+  const p = person(s, o.personId);
+  const key = `${p.id}|${o.date}`;
+  const plain = (m: string) => m.replace('+', '');
+  if (plain(dayMark(s, p, o.date)) === o.mark) return false;
+  const sched = scheduledShift(s, p, o.date);
+
+  // ① 그날 빠지는 것으로 되어 있으면 먼저 되돌린다(휴무 신청 기록도 지운다)
+  const ab = ix(s).absPD.get(key);
+  if (ab) {
+    if (ab.status === 'resolved') {
+      // 이미 다른 분이 대신 들어간 자리: 대신 온 분은 그대로 두고 빠진 기록만 지운다
+      s.requests = s.requests.filter((r) => r.absenceId !== ab.id);
+      s.absences = s.absences.filter((a) => a.id !== ab.id);
+      touch(s);
+    } else cancelAbsence(s, ab.id, now);
+  }
+  if (s.leaves.some((l) => l.personId === p.id && l.date === o.date)) {
+    s.leaves = s.leaves.filter((l) => !(l.personId === p.id && l.date === o.date));
+    touch(s);
+  }
+  const asg = () => ix(s).asgPD.get(key)?.[0];
+
+  if (o.mark === 'D' || o.mark === 'N') {
+    const shift: Shift = o.mark === 'D' ? 'day' : 'night';
+    const a = asg();
+    if (a && a.shift !== shift) unassign(s, a.id, now);
+    if (!asg() && sched !== shift) {
+      placeManual(s, { factoryId: p.factoryId, date: o.date, shift, postId: grpId(p.factoryId, groupOfPerson(p)), personId: p.id }, now);
+    }
+  } else if (o.mark === '') {
+    if (sched) throw new FlowError(`${p.name} 님의 ${md(o.date)}은 근무일입니다. 쉬게 하려면 휴 · 경 · 개 중에서 골라 주세요.`);
+    const a = asg();
+    if (a) unassign(s, a.id, now);
+  } else {
+    const shift = asg()?.shift ?? sched;
+    if (!shift) throw new FlowError(`${p.name} 님의 ${md(o.date)}은 쉬는 날입니다. 주 · 야로만 바꿀 수 있습니다.`);
+    if (o.mark === '휴') giveRest(s, { personId: p.id, date: o.date, shift }, now);
+    else {
+      if (o.mark === '경') s.leaves.push({ id: uid('lv'), personId: p.id, date: o.date, kind: '경조사', status: 'approved', createdAt: iso(now) });
+      reportAbsence(s, { personId: p.id, date: o.date, shift, kind: o.mark === '경' ? 'leave' : 'absent', reportedBy: 'support', reason: EDIT_REASON }, now);
+    }
+  }
+  // 지난 날을 고친 것은 기록 정정이므로 근무자에게 알리지 않는다
+  if (o.date < seoul(now).date && s.settings.notices?.some((n) => n.personId === p.id && n.date === o.date && n.at === iso(now))) {
+    s.settings.notices = s.settings.notices.filter((n) => !(n.personId === p.id && n.date === o.date && n.at === iso(now)));
+  }
+  touch(s);
+  if (plain(dayMark(s, p, o.date)) !== o.mark) throw new FlowError(`${p.name} 님의 ${md(o.date)}을 바꾸지 못했습니다.`);
+  return true;
+}
+
+// ───────────── 배치 확정(관리자) ─────────────
+// 관리자가 자동 배치를 한 뒤 「확정」을 누르면 그 교대에 나오기로 된 사람 모두에게 알린다.
+// 확정한 뒤에도 고칠 수 있고, 고치면 달라진 사람에게만 다시 알린다. (반장의 라인 배치는 이 확정 뒤에 하게 된다)
+
+/**
+ * 그 교대에 나오기로 된 사람 → 나갈 부서(배치하는 구분만: 반장 · OP 는 뺀다).
+ * 반장이 인원수를 보낸 부서 · 구분만 센다(아직 안 보낸 곳은 배치가 정해지지 않았으므로 알리지 않는다).
+ */
+export function dutyRoster(s: State, date: string, shift: Shift) {
+  const out: Record<string, string> = {};
+  for (const f of s.factories) {
+    for (const g of PLACE_GROUPS) {
+      if (!needSet(s, f.id, date, shift, g)) continue;
+      const m = groupMembers(s, f.id, date, shift, g);
+      for (const a of m.assigned) if (ix(s).person.has(a.personId)) out[a.personId] = f.id;
+      for (const p of m.standby) out[p.id] = f.id;
+    }
+  }
+  return out;
+}
+
+const confirmBody = (s: State, date: string, shift: Shift, factoryId: string) =>
+  `${date} ${SHIFT_LABEL[shift]} 근무가 확정되었습니다 · ${ix(s).factory.get(factoryId)?.name ?? ''}`;
+
+/** 「확정」: 그 교대에 나오는 사람 모두에게 알린다. 이미 확정한 교대면 달라진 사람에게만 알린다 */
+export function confirmDept(s: State, date: string, shift: Shift, now: number) {
+  if (!deptPlaced(s, date, shift)) throw new FlowError('먼저 「자동 배치」를 해 주세요.');
+  const key = `${date}|${shift}`;
+  if (s.settings.deptConfirm?.[key]) { syncConfirm(s, now); return; }
+  const placed = dutyRoster(s, date, shift);
+  if (!Object.keys(placed).length) throw new FlowError('아직 배치된 사람이 없습니다. 반장이 인원수를 보낸 뒤 「자동 배치」를 하고 확정해 주세요.');
+  s.settings.deptConfirm = { ...(s.settings.deptConfirm ?? {}), [key]: { at: iso(now), placed } };
+  touch(s);
+  if (date >= seoul(now).date) {
+    for (const [id, factoryId] of Object.entries(placed)) sendNotice(s, { personId: id, kind: 'confirm', date, shift, factoryId }, now, confirmBody(s, date, shift, factoryId));
+  }
+  notify(s, null, `${date} ${SHIFT_LABEL[shift]} 배치 확정 · ${Object.keys(placed).length}명에게 알림`, 'admin', now);
+}
+
+/**
+ * 확정한 교대를 고친 뒤: 확정 때의 명단과 지금 명단을 견주어 달라진 사람에게만 알린다.
+ *  · 새로 들어왔거나 나갈 부서가 바뀐 사람 → 「근무 확정」
+ *  · 빠진 사람 → 「근무에서 빠짐」(회사 휴무 · 대체 근무 취소처럼 이미 따로 알린 사람과, 스스로 빠진 사람은 건너뛴다)
+ * 오늘부터의 교대만 본다. 알린 사람 수를 돌려준다.
+ */
+export function syncConfirm(s: State, now: number) {
+  const all = s.settings.deptConfirm;
+  if (!all) return 0;
+  const today = seoul(now).date;
+  const at = iso(now);
+  let sent = 0;
+  for (const [key, c] of Object.entries(all)) {
+    const [date, sh] = key.split('|');
+    if (date < today) continue;
+    const shift = sh as Shift;
+    const cur = dutyRoster(s, date, shift);
+    const ids = new Set([...Object.keys(c.placed), ...Object.keys(cur)]);
+    if (![...ids].some((id) => c.placed[id] !== cur[id])) continue;
+    for (const id of ids) {
+      if (c.placed[id] === cur[id]) continue;
+      const p = ix(s).person.get(id);
+      if (!p) continue;
+      if (cur[id]) {
+        sendNotice(s, { personId: id, kind: 'confirm', date, shift, factoryId: cur[id] }, now, confirmBody(s, date, shift, cur[id]));
+        sent++;
+      } else if (p.active && !unavailable(s, p, date) && !(s.settings.notices ?? []).some((n) => n.personId === id && n.date === date && n.shift === shift && n.at >= at)) {
+        sendNotice(s, { personId: id, kind: 'unset', date, shift }, now, `${date} ${SHIFT_LABEL[shift]} 확정된 근무에서 빠졌습니다. 다시 정해지면 알려 드립니다`);
+        sent++;
+      }
+    }
+    s.settings.deptConfirm = { ...s.settings.deptConfirm, [key]: { at: c.at, placed: cur } };
+    touch(s);
+  }
+  return sent;
+}
+
 /** 신고 취소: 해결 전이면 요청을 지우고 원래 배치를 되돌린다. */
 export function cancelAbsence(s: State, absenceId: string, now: number) {
   const ab = s.absences.find((a) => a.id === absenceId);
@@ -471,7 +614,7 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
       const turns = new Map<string, number>();
       const mine = groupMembers(s, c.factoryId, date, shift, c.group).standby.filter((p) => p.factoryId === c.factoryId);
       for (const crew of new Set(mine.map((p) => p.crew))) {
-        for (const x of restRotation(s, c.factoryId, crew, c.group)) turns.set(x.person.id, x.turn);
+        for (const x of restRotation(s, c.factoryId, crew, c.group, date)) turns.set(x.person.id, x.turn);
       }
       const pick = mine.sort((x, y) => (turns.get(x.id) ?? 999) - (turns.get(y.id) ?? 999) || x.name.localeCompare(y.name, 'ko') || (x.id < y.id ? -1 : 1))[0];
       if (!pick) break;
@@ -742,6 +885,7 @@ export function pruneSettings(s: State, today: string) {
   if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
   if (Object.keys(st.avail ?? {}).some((k) => k.slice(0, 10) < addDays(today, -1))) st.avail = keep(st.avail, (k) => k.slice(0, 10), addDays(today, -1));
   if (Object.keys(st.deptDone ?? {}).some((k) => k.slice(0, 10) < old)) st.deptDone = keep(st.deptDone, (k) => k.slice(0, 10), old);
+  if (Object.keys(st.deptConfirm ?? {}).some((k) => k.slice(0, 10) < old)) st.deptConfirm = keep(st.deptConfirm, (k) => k.slice(0, 10), old);
   if (st.notices?.some((n) => n.date < addDays(today, -3))) st.notices = st.notices.filter((n) => n.date >= addDays(today, -3));
   if (Object.keys(st.sentNeed ?? {}).some((k) => k.slice(0, 10) < old)) st.sentNeed = keep(st.sentNeed, (k) => k.slice(0, 10), old);
   if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);
