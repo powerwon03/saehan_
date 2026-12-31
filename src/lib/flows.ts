@@ -487,11 +487,14 @@ export function sendNeed(
   const key = `${o.date}|${o.shift}|${o.factoryId}`;
   const prev = s.settings.sentNeed?.[key];
   const news = changed.length > 0 || !prev;
+  // 보낸 시각은 실제로 보낸 시점을 적는다. 체험 회사는 시계를 교대 시작 전으로 당겨 두므로(clockOffsetMin) 그만큼 되돌린다.
+  // 다시 보내면 그때마다 새 시각으로 바뀐다
+  const sentAt = iso(now - (s.settings.clockOffsetMin || 0) * 60000);
   s.settings.sentNeed = {
     ...(s.settings.sentNeed ?? {}),
     [key]: {
-      at: iso(now),
-      ...(changed.length ? { changedAt: iso(now) } : prev?.changedAt ? { changedAt: prev.changedAt } : {}),
+      at: sentAt,
+      ...(changed.length ? { changedAt: sentAt } : prev?.changedAt ? { changedAt: prev.changedAt } : {}),
       ...(news || prev?.unseen ? { unseen: true } : {}),
       fresh: [...new Set([...(prev?.fresh ?? []), ...changed])],
     },

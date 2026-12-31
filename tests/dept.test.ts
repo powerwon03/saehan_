@@ -824,6 +824,17 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
   const sentOf = (s: State, dep = 0) => deptView(s, NOW, { date: D, shift: 'day' }).sent[dep];
   const send = (s: State, shifts: Record<string, Record<string, number>>, date = D) => adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date, shifts }) as { changed: number; replaced: boolean };
 
+  it('보낸 시각은 실제로 보낸 시점이고(체험 회사의 당겨 둔 시계가 아니다), 다시 보내면 그 시점으로 바뀐다', () => {
+    const s = seedRaw();
+    s.settings.clockOffsetMin = -300; // 체험 회사: 시계를 5시간 당겨 두었다. NOW 는 당겨진 시계, 실제 시각은 5시간 뒤다
+    send(s, { day: { W: 5 } });
+    expect(form(s).shifts[0].sentAt).toBe(new Date(NOW + 300 * MIN).toISOString());
+    // 같은 수를 다시 보내도 보낸 시각은 그 시점으로 바뀐다
+    adminAction(s, NOW + 7 * MIN, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: 5 } } });
+    expect(form(s).shifts[0].sentAt).toBe(new Date(NOW + 307 * MIN).toISOString());
+    expect(sentOf(s).at).toBe(form(s).shifts[0].sentAt);
+  });
+
   it('입력 창은 보내기 전에는 비어 있고, 보낸 뒤에는 보낸 값으로 채워져 나온다', () => {
     const s = seedRaw();
     const v = form(s);
