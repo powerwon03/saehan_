@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, seoulMs } from '@/lib/dates';
 import {
-  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needs, placeOfCode, planAssign, recentOn, recommend, restRotation, scheduledShift,
+  canDo, groupMembers, groupNeed, groupOfPerson, groupOfPost, grpId, isAvail, isGrp, isOut, ix, needSet, needs, placeOfCode, planAssign, recentOn, recommend, restRotation, scheduledShift,
 } from '@/lib/engine';
 import { autoAssign, confirmBoard, placeGroup, reportAbsence, requestExpiry, requestGroup, tidyGroups, giveRest } from '@/lib/flows';
 import { seedDemo as seedRaw, virtualize } from '@/lib/seed';
@@ -948,6 +948,8 @@ describe('필요 인원이 줄어 사람이 남을 때: 휴무 부여 말고 모
 describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「배치」의 필요 인원이 된다', () => {
   const cell = (s: State, dep: number, group: string) => deptView(s, NOW, { date: D, shift: 'day' }).depts[dep].groups.find((g) => g.group === group)!;
   const form = (s: State, date = D) => needView(s, NOW, { factoryId: 'f1', date });
+  /** 입력 창의 한 짝은 그날 야간 → 다음 날 주간이다. 그 날짜의 주간은 전날 짝의 두 번째 칸에 있다 */
+  const dayOf = (s: State, date = D) => form(s, addDays(date, -1)).shifts[1];
   const sentOf = (s: State, dep = 0) => deptView(s, NOW, { date: D, shift: 'day' }).sent[dep];
   const send = (s: State, shifts: Record<string, Record<string, number>>, date = D) => adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date, shifts }) as { changed: number; replaced: boolean };
 
@@ -955,11 +957,11 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     const s = seedRaw();
     s.settings.clockOffsetMin = -300; // 체험 회사: 시계를 5시간 당겨 두었다. NOW 는 당겨진 시계, 실제 시각은 5시간 뒤다
     send(s, { day: { W: 5 } });
-    expect(form(s).shifts.find((x) => x.shift === 'day')!.sentAt).toBe(new Date(NOW + 300 * MIN).toISOString());
+    expect(dayOf(s).sentAt).toBe(new Date(NOW + 300 * MIN).toISOString());
     // 같은 수를 다시 보내도 보낸 시각은 그 시점으로 바뀐다
     adminAction(s, NOW + 7 * MIN, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: 5 } } });
-    expect(form(s).shifts.find((x) => x.shift === 'day')!.sentAt).toBe(new Date(NOW + 307 * MIN).toISOString());
-    expect(sentOf(s).at).toBe(form(s).shifts.find((x) => x.shift === 'day')!.sentAt);
+    expect(dayOf(s).sentAt).toBe(new Date(NOW + 307 * MIN).toISOString());
+    expect(sentOf(s).at).toBe(dayOf(s).sentAt);
   });
 
   it('입력 창은 보내기 전에는 비어 있고, 보낸 뒤에는 보낸 값으로 채워져 나온다', () => {
@@ -1010,7 +1012,8 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     // 입력 창에도 보낸 값과 보낸 시각이 나온다
     // 화면에는 야간 → 주간 순서로 나온다
     expect(form(s).shifts.map((x) => x.shift)).toEqual(['night', 'day']);
-    const night = form(s).shifts[0], day = form(s).shifts[1];
+    const night = form(s).shifts[0], day = dayOf(s);
+    expect([night.date, night.shift, day.date, day.shift]).toEqual([D, 'night', D, 'day']);
     expect(day.sentAt).toBeTruthy();
     expect(day.groups.find((g) => g.group === 'W')!.need).toBe(w0 - 2);
     expect(night.sentAt).toBeTruthy(); // 수가 같아도 보냈다는 기록은 남는다
@@ -1084,13 +1087,29 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect([deptShort('생산2팀'), deptShort('생산1팀 PET'), deptShort('생산1팀 PE'), deptShort('2공장'), deptShort('지원팀')]).toEqual(['2', 'PET', 'PE', '2', '지원팀']);
   });
 
+  it('한 짝은 그날 야간 → 다음 날 주간이고, 교대마다 그 날짜로 보낸다', () => {
+    const s = seedRaw();
+    const v = form(s);
+    expect(v.shifts.map((x) => [x.date, x.shift])).toEqual([[D, 'night'], [addDays(D, 1), 'day']]);
+    adminAction(s, NOW, {
+      type: 'sendNeed', factoryId: 'f1', date: D, shifts: { night: { W: 4 }, day: { W: 6 } },
+      dates: Object.fromEntries(v.shifts.map((x) => [x.shift, x.date])),
+    });
+    expect(groupNeed(s, 'f1', D, 'night', 'W')).toBe(4);
+    expect(groupNeed(s, 'f1', addDays(D, 1), 'day', 'W')).toBe(6);
+    expect(needSet(s, 'f1', D, 'day', 'W')).toBe(false); // 그날 주간은 건드리지 않는다
+    expect(form(s).shifts.map((x) => [x.groups.find((g) => g.group === 'W')!.need, !!x.sentAt])).toEqual([[4, true], [6, true]]);
+    // 전날 짝으로 보면 오늘 주간은 아직 안 보낸 것이다
+    expect(dayOf(s).sentAt).toBeNull();
+  });
+
   it('지난 날짜와 빈 값은 받지 않는다', () => {
     const s = seedRaw();
     expect(() => send(s, { day: { W: 5 } }, addDays(D, -2))).toThrow('지난 날짜');
     expect(() => send(s, {})).toThrow('보낼 인원수를 입력하세요');
     send(s, { day: { W: 5 } }, addDays(D, 3)); // 앞날은 미리 보낼 수 있다
     expect(groupNeed(s, 'f1', addDays(D, 3), 'day', 'W')).toBe(5);
-    expect(form(s, addDays(D, 3)).shifts.find((x) => x.shift === 'day')!.sentAt).toBeTruthy();
+    expect(dayOf(s, addDays(D, 3)).sentAt).toBeTruthy();
   });
 });
 

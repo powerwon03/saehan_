@@ -6,7 +6,7 @@ import { autoAssign, confirmBoard, FlowError, giveRest, reportAbsence, replaceAs
 import { seedDemo, virtualize } from '@/lib/seed';
 import { pickDemoCast, stageDemoPlan } from '@/lib/demo';
 import { adminAction } from '@/server/actions';
-import { alertsView, attendanceView, boardView, defaultBoard, leavesView, planView } from '@/server/views';
+import { alertsView, attendanceView, boardView, defaultBoard, deptView, leavesView, planView } from '@/server/views';
 
 // 2025-04-28(월): 1공장 A조 주간 · B조 야간 · C조 휴무
 const D = '2025-04-28';
@@ -267,13 +267,15 @@ describe('배치 화면', () => {
     expect(ix(s).post.get('f1-MV')!.defaultNeed).toBe(3);
   });
 
-  it('근무시간은 주간 08:00~20:00 · 야간 20:00~08:00, 배치표가 나가는 17시부터 야간 배치를 보여 준다', () => {
+  it('근무시간은 주간 08:00~20:00 · 야간 20:00~08:00, 화면을 열면 야간이 기본으로 보인다', () => {
     const s = seedDemo();
     expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'day' }).times).toEqual({ start: '08:00', end: '20:00' });
     expect(boardView(s, NOW, { factoryId: 'f1', date: D, shift: 'night' }).times).toEqual({ start: '20:00', end: '08:00' });
     expect(defaultBoard(s, seoulMs(D, '04:59'))).toEqual({ date: addDays(D, -1), shift: 'night' });
-    expect(defaultBoard(s, seoulMs(D, '05:00'))).toEqual({ date: D, shift: 'day' });
-    expect(defaultBoard(s, seoulMs(D, '16:59'))).toEqual({ date: D, shift: 'day' });
-    expect(defaultBoard(s, seoulMs(D, '17:00'))).toEqual({ date: D, shift: 'night' });
+    // 새벽에는 진행 중인 전날 야간, 그 뒤로는 하루 종일 그날 야간(주간은 버튼으로 고른다)
+    expect(defaultBoard(s, seoulMs(D, '05:00'))).toEqual({ date: D, shift: 'night' });
+    expect(defaultBoard(s, seoulMs(D, '12:00'))).toEqual({ date: D, shift: 'night' });
+    expect(defaultBoard(s, seoulMs(D, '23:59'))).toEqual({ date: D, shift: 'night' });
+    expect(deptView(s, seoulMs(D, '09:00'), {})).toMatchObject({ date: D, shift: 'night' });
   });
 });

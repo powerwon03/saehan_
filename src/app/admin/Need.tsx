@@ -1,5 +1,5 @@
 'use client';
-// 인원수(반장): 생산 배대를 보고 그 날짜의 주간 · 야간에 필요한 인원수를 정해 관리자에게 보낸다.
+// 인원수(반장): 생산 배대를 보고 그날 야간 → 다음 날 주간에 필요한 인원수를 정해 관리자에게 보낸다.
 //  ① 생산 배대 올리기: 엑셀을 올리면 내용을 그대로 보여 준다(이 화면에서만 보이고 서버에 저장하지 않는다)
 //  ② 산출 인원: 남 BOX&운반 / 여 품질검사가 몇 명 필요한지. 계산 방법이 연결되기 전에는 직접 적는다
 //  ③ 관리자에게 보내기: 보낸 수가 관리자 「배치」 화면의 필요 인원이 된다. 몇 번이든 고쳐서 다시 보낼 수 있다
@@ -98,7 +98,9 @@ export default function Need({ act, refresh, say }: TabProps) {
     if (busy) return;
     setBusy(true);
     const shifts = Object.fromEntries(v.shifts.map((x: Any) => [x.shift, Object.fromEntries(x.groups.filter((g: Any) => typed(`${x.shift}|${g.group}`)).map((g: Any) => [g.group, num(`${x.shift}|${g.group}`)]))]));
-    const r = await act({ type: 'sendNeed', factoryId: v.factoryId, date: v.date, shifts });
+    // 야간은 그 날짜, 주간은 다음 날짜로 보낸다
+    const dates = Object.fromEntries(v.shifts.map((x: Any) => [x.shift, x.date]));
+    const r = await act({ type: 'sendNeed', factoryId: v.factoryId, date: v.date, shifts, dates });
     setBusy(false);
     if (!r) return;
     shown.current = ''; // 보낸 값으로 다시 채운다
@@ -162,15 +164,15 @@ export default function Need({ act, refresh, say }: TabProps) {
             ))}
           </div>
           <button className="btn btn-sm" onClick={() => sel({ date: addDays(v.date, -1) })}>이전 날</button>
-          <input type="date" value={v.date} onChange={(e) => e.target.value && sel({ date: e.target.value })} aria-label="인원수를 보낼 날짜" />
+          <input type="date" value={v.date} onChange={(e) => e.target.value && sel({ date: e.target.value })} aria-label="인원수를 보낼 날짜(야간 기준)" />
           <button className="btn btn-sm" onClick={() => sel({ date: addDays(v.date, 1) })}>다음 날</button>
-          <span className="muted">{md(v.date)} ({WEEKDAY[dow(v.date)]})</span>
+          <span className="muted">{v.shifts.map((x: Any) => `${md(x.date)} (${WEEKDAY[dow(x.date)]}) ${x.shift === 'day' ? '주간' : '야간'}`).join(' → ')}</span>
         </div>
         <div className="need-form">
           {v.shifts.map((x: Any) => (
             <div key={x.shift} className="need-shift">
               <div className="need-shift-head">
-                <strong>{x.shift === 'day' ? '주간' : '야간'}</strong>
+                <strong>{md(x.date)} ({WEEKDAY[dow(x.date)]}) {x.shift === 'day' ? '주간' : '야간'}</strong>
                 <span className="muted">{x.times.start}~{x.times.end}</span>
                 <span className={`badge ${x.sentAt ? 'badge-ok' : ''}`}>{x.sentAt ? `${sentWhen(x.sentAt)} 보냄` : '아직 안 보냄'}</span>
                 {x.placed && <span className="badge badge-wait">관리자 배치함</span>}
@@ -182,7 +184,7 @@ export default function Need({ act, refresh, say }: TabProps) {
                     <label key={g.group} className={changedOne(x, g) ? 'changed' : ''}>
                       <span className="need-name">{g.gender && <span className={`gtag g-${g.group}`}>{g.gender}</span>}{g.label}</span>
                       <input type="number" inputMode="numeric" min={0} max={99} value={form[k] ?? ''} placeholder="-"
-                        aria-label={`${x.shift === 'day' ? '주간' : '야간'} ${g.label} 필요 인원`}
+                        aria-label={`${md(x.date)} ${x.shift === 'day' ? '주간' : '야간'} ${g.label} 필요 인원`}
                         onFocus={(e) => e.target.select()} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
                       <span>명</span>
                     </label>

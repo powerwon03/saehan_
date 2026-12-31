@@ -20,13 +20,14 @@ function shiftTimes(s: State, shift: Shift) {
 export const shiftStartMs = (s: State, date: string, shift: Shift) =>
   seoulMs(date, shift === 'day' ? s.settings.dayStart : s.settings.nightStart);
 
-/** 관리자가 지금 볼 교대: 곧 시작하거나 진행 중인 교대 */
+/**
+ * 화면을 열면 처음 보이는 교대: 야간이 기본이다(그날 야간 → 다음 날 주간 순서로 짠다).
+ * 새벽(주간 시작 3시간 전까지)에는 아직 진행 중인 전날 야간을 보여 준다. 주간은 버튼으로 고른다.
+ */
 export function defaultBoard(s: State, now: number): { date: string; shift: Shift } {
   const { date } = seoul(now);
-  // 배치표는 교대 3시간쯤 전(야간이면 17시경)에 나가므로 그때부터 다음 교대를 보여 준다
   const prep = 3 * 3600000;
   if (now < shiftStartMs(s, date, 'day') - prep) return { date: addDays(date, -1), shift: 'night' };
-  if (now < shiftStartMs(s, date, 'night') - prep) return { date, shift: 'day' };
   return { date, shift: 'night' };
 }
 
@@ -399,7 +400,10 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
 
 // ───────────── 반장: 필요 인원 보내기 ─────────────
 
-/** 그 날짜의 주간 · 야간 필요 인원(지금 관리자 화면에 들어가 있는 수)과 반장이 보낸 기록 */
+/**
+ * 반장이 한 번에 짜는 짝: 그날 야간 → 다음 날 주간(예: 12/31 야간, 1/1 주간).
+ * 그 짝의 필요 인원(지금 관리자 화면에 들어가 있는 수)과 반장이 보낸 기록. date 는 야간의 날짜이다.
+ */
 export function needView(s: State, now: number, q: { factoryId?: string; date?: string }) {
   const def = defaultBoard(s, now);
   const date = isDate(q.date) ? q.date : def.date;
@@ -407,14 +411,14 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
   return {
     factoryId: factory.id, factory: factory.name, date,
     factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
-    // 화면에는 야간 → 주간 순서로 보인다
-    shifts: (['night', 'day'] as Shift[]).map((shift) => ({
-      shift, times: shiftTimes(s, shift), placed: deptPlaced(s, date, shift),
-      sentAt: s.settings.sentNeed?.[`${date}|${shift}|${factory.id}`]?.at ?? null,
+    // 야간은 그 날짜, 주간은 다음 날짜
+    shifts: ([{ shift: 'night', date }, { shift: 'day', date: addDays(date, 1) }] as { shift: Shift; date: string }[]).map(({ shift, date: on }) => ({
+      shift, date: on, times: shiftTimes(s, shift), placed: deptPlaced(s, on, shift),
+      sentAt: s.settings.sentNeed?.[`${on}|${shift}|${factory.id}`]?.at ?? null,
       // 아직 정해지지 않은 수는 null (정원을 채워 보여 주지 않는다)
       groups: PLACE_GROUPS.map((group) => ({
         group, label: GROUP_LABEL[group], gender: GROUP_GENDER[group],
-        need: needSet(s, factory.id, date, shift, group) ? groupNeed(s, factory.id, date, shift, group) : null,
+        need: needSet(s, factory.id, on, shift, group) ? groupNeed(s, factory.id, on, shift, group) : null,
       })),
     })),
   };

@@ -132,8 +132,13 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
     <div style={{ maxWidth: 1160 }}>
       <div className="toolbar">
         <div className="seg">
-          <button className={d.shift === 'night' ? 'on' : ''} onClick={() => sel({ shift: 'night' })}>야간</button>
-          <button className={d.shift === 'day' ? 'on' : ''} onClick={() => sel({ shift: 'day' })}>주간</button>
+          {/* 한 짝 = 그날 야간 → 다음 날 주간. 교대를 바꾸면 날짜도 함께 넘어간다(12/31 야간 ↔ 1/1 주간) */}
+          <button className={d.shift === 'night' ? 'on' : ''} onClick={() => d.shift === 'day' && sel({ date: addDays(d.date, -1), shift: 'night' })}>
+            {md(d.shift === 'night' ? d.date : addDays(d.date, -1))} 야간
+          </button>
+          <button className={d.shift === 'day' ? 'on' : ''} onClick={() => d.shift === 'night' && sel({ date: addDays(d.date, 1), shift: 'day' })}>
+            {md(d.shift === 'day' ? d.date : addDays(d.date, 1))} 주간
+          </button>
         </div>
         <button className="btn btn-sm" onClick={() => sel({ date: addDays(d.date, -1) })}>이전 날</button>
         <input type="date" value={d.date} onChange={(e) => e.target.value && sel({ date: e.target.value })} aria-label="날짜"

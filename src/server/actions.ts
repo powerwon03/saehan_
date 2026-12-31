@@ -413,12 +413,14 @@ function runAdmin(s: State, now: number, a: A): unknown {
       if (!r.sent) throw new FlowError('요청을 보낼 수 있는 사람이 없습니다.');
       return { sent: r.sent };
     }
-    // 반장: 그 날짜의 주간 · 야간에 필요한 인원수를 관리자에게 보낸다. 보낸 수가 「배치」의 필요 인원이 된다
+    // 반장: 필요한 인원수를 관리자에게 보낸다. 보낸 수가 「배치」의 필요 인원이 된다.
+    // 화면에서는 그날 야간 → 다음 날 주간을 한 번에 보내므로 교대마다 날짜(dates)를 따로 받는다(없으면 date)
     case 'sendNeed': {
       const factoryId = factoryOf(s, a.factoryId);
       const date = dateOf(a.date);
       // 어제 야간은 오늘 새벽까지 이어지므로 하루 전까지는 받는다
-      if (date < addDays(seoul(now).date, -1)) throw new FlowError('지난 날짜의 인원수는 보낼 수 없습니다.');
+      const dates = (a.dates ?? {}) as A;
+      const dateFor = (shift: Shift) => (dates[shift] === undefined ? date : dateOf(dates[shift]));
       const by = (a.shifts ?? {}) as A;
       const done: { changed: number; replaced: boolean }[] = [];
       for (const shift of ['day', 'night'] as Shift[]) {
@@ -427,7 +429,9 @@ function runAdmin(s: State, now: number, a: A): unknown {
         const need: Partial<Record<Group, number>> = {};
         // 반장 · OP 는 변동이 없어 받지 않는다
         for (const g of ['M', 'W'] as Group[]) if (v[g] !== undefined && v[g] !== null && v[g] !== '') need[g] = int(v[g], 0, 99);
-        if (Object.keys(need).length) done.push(sendNeed(s, { factoryId, date, shift, need }, now));
+        if (!Object.keys(need).length) continue;
+        if (dateFor(shift) < addDays(seoul(now).date, -1)) throw new FlowError('지난 날짜의 인원수는 보낼 수 없습니다.');
+        done.push(sendNeed(s, { factoryId, date: dateFor(shift), shift, need }, now));
       }
       if (!done.length) throw new FlowError('보낼 인원수를 입력하세요.');
       return { changed: done.reduce((n, x) => n + x.changed, 0), replaced: done.some((x) => x.replaced) };
