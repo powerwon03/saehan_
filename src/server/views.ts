@@ -6,7 +6,7 @@ import {
 } from '@/lib/engine';
 import { crewsOn } from '@/lib/calendar';
 import { addDays, addMonths, daysInMonth, dow, isDate, monthOf, planWeekOf, planWeekShifts, seoul, seoulMs } from '@/lib/dates';
-import { COMPANY_NAME, EXCUSED_LEAVE, GROUP_GENDER, GROUP_LABEL, KIND_SHORT, SHIFT_LABEL, deptShort, WEEKDAY, md } from '@/lib/labels';
+import { AVAIL_DAYS, COMPANY_NAME, EXCUSED_LEAVE, GROUP_GENDER, GROUP_LABEL, KIND_SHORT, SHIFT_LABEL, deptShort, WEEKDAY, md } from '@/lib/labels';
 import { pickDemoCast } from '@/lib/demo';
 
 const asShift = (v: unknown): Shift | null => (v === 'day' || v === 'night' ? v : null);
@@ -382,6 +382,11 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
       const x = s.settings.sentNeed?.[`${date}|${shift}|${f.id}`];
       return { factoryId: f.id, factory: f.name, at: x?.at ?? null, fresh: !!x?.unseen, needs: x ? sentNumbers(f.id, date, shift) : [] };
     }),
+    // 근로자가 이 날 · 이 교대에 대체 근무를 신청해 둔 사람(쉬는 날이고 아직 일이 잡히지 않은 사람만). 사람 찾기에서 먼저 나온다
+    availPeople: s.people.filter((p) => p.active && isAvail(s, p.id, date, shift) && !scheduledShift(s, p, date)
+      && !I.asgPD.get(`${p.id}|${date}`)?.length && !I.absPD.get(`${p.id}|${date}`) && PLACE_GROUPS.includes(groupOfPerson(p)))
+      .map((p) => ({ personId: p.id, name: p.name, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, group: groupOfPerson(p), gender: GROUP_GENDER[groupOfPerson(p)] }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko')),
     pendingLeaves: alertsView(s, now).total,
   };
 }
@@ -545,6 +550,24 @@ export function workerView(s: State, now: number, personId: string) {
   const p = I.person.get(personId);
   if (!p) return null;
   const { date: todayDate } = seoul(now);
+  /** 하루의 내 일정: 주간 · 야간 · 쉬는 날, 출근할 공장(대체 · 지원 근무면 그 공장), 대체 근무 신청 여부 */
+  const dayInfo = (d: string) => {
+    const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
+    const ab = I.absPD.get(`${p.id}|${d}`);
+    const sched = scheduledShift(s, p, d);
+    const leave = !a && !ab && s.leaves.some((l) => l.personId === p.id && l.date === d && l.status === 'approved');
+    const duty = a ? a.shift : ab || leave ? null : sched;
+    const fid = a?.factoryId ?? p.factoryId;
+    return {
+      date: d, shift: duty, factoryId: fid, factory: I.factory.get(fid)?.name ?? '',
+      status: ab ? (ab.kind === 'leave' || ab.kind === 'rest' ? 'leave' : 'absent') : leave ? 'leave' : duty ? 'work' : 'off',
+      sub: a?.source === 'sub' || (!!a && !sched),
+      // 대체 근무를 신청해 둔 날인지(교대별)
+      avail: isAvail(s, p.id, d), availDay: isAvail(s, p.id, d, 'day'), availNight: isAvail(s, p.id, d, 'night'),
+      // 원래 쉬는 날에만 대체 근무를 신청할 수 있다
+      canAvail: !sched && !a && !ab,
+    };
+  };
   const { date, shift } = currentDuty(s, p, now);
   const abs = I.absPD.get(`${p.id}|${date}`);
   const asg = I.asgPD.get(`${p.id}|${date}`)?.[0];
@@ -616,24 +639,9 @@ export function workerView(s: State, now: number, personId: string) {
     }),
     months,
     weekHours: weekHours(s, p, todayDate),
-    // 앞으로 7일: 주간 · 야간 · 쉬는 날과 출근할 공장(대체 · 지원 근무면 그 공장)
-    week: Array.from({ length: 7 }, (_, i) => {
-      const d = addDays(todayDate, i);
-      const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
-      const ab = I.absPD.get(`${p.id}|${d}`);
-      const sched = scheduledShift(s, p, d);
-      const leave = !a && !ab && s.leaves.some((l) => l.personId === p.id && l.date === d && l.status === 'approved');
-      const duty = a ? a.shift : ab || leave ? null : sched;
-      const fid = a?.factoryId ?? p.factoryId;
-      return {
-        date: d, shift: duty, factoryId: fid, factory: I.factory.get(fid)?.name ?? '',
-        status: ab ? (ab.kind === 'leave' || ab.kind === 'rest' ? 'leave' : 'absent') : leave ? 'leave' : duty ? 'work' : 'off',
-        sub: a?.source === 'sub' || (!!a && !sched),
-        avail: isAvail(s, p.id, d),
-        // 원래 쉬는 날에만 「나올 수 있어요」를 눌러 둘 수 있다
-        canAvail: !sched && !a && !ab,
-      };
-    }),
+    // 앞으로 2주 근무표(메인 화면)와 앞으로 한 달 달력(대체 근무 신청 창): 주간 · 야간 · 쉬는 날과 출근할 공장
+    week: Array.from({ length: 14 }, (_, i) => dayInfo(addDays(todayDate, i))),
+    cal: Array.from({ length: AVAIL_DAYS + 1 }, (_, i) => dayInfo(addDays(todayDate, i))),
   };
 }
 

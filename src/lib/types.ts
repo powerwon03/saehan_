@@ -226,7 +226,10 @@ export interface Settings {
   demoRealNames?: boolean;
   /** 어려운 라인: 같은 사람이 계속 서지 않게 돌아가며 배정한다 */
   hardPosts: string[];
-  /** 쉬는 날 「나올 수 있어요」 표시. 날짜 → 사람 id 목록 */
+  /**
+   * 대체 근무 신청(쉬는 날에 나올 수 있다는 표시). `날짜|교대` → 사람 id 목록.
+   * 예전에 교대 구분 없이 남긴 표시는 `날짜` 만 있는 키이고, 주간 · 야간 모두 신청한 것으로 본다
+   */
   avail: Record<string, string[]>;
   /** 예전 아웃소싱 업체의 확인(쓰지 않음) */
   agencyConfirm: Record<string, string>;

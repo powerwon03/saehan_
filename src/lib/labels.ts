@@ -22,6 +22,8 @@ export const GROUP_LABEL: Record<'M' | 'W' | 'F', string> = { M: 'BOX&운반', W
 export const GROUP_GENDER: Record<'M' | 'W' | 'F', string> = { M: '남', W: '여', F: '' };
 /** 휴무 신청 사유(근무자가 고른다). 경조사만 근태 평가(출근율)에서 빼고 본다. 병원 · 개인 사정 · 기타는 빠진 날로 센다 */
 export const LEAVE_KINDS = ['병원', '경조사', '개인 사정', '기타'] as const;
+/** 대체 근무 신청을 받는 범위: 오늘부터 앞으로 한 달(30일) */
+export const AVAIL_DAYS = 30;
 export const EXCUSED_LEAVE = ['경조사'];
 export const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
 /** 11/22 */

@@ -14,7 +14,7 @@ import { COMPANY_NAME, CREW_SHORT, FLAG_LABEL, KIND_LABEL, md } from '@/lib/labe
 import { addDays } from '@/lib/dates';
 
 const EXCEPTIONS: [string, string][] = [['absent', '결근'], ['sick', '병가'], ['early', '조퇴'], ['late', '지각']];
-const WHY: Record<string, string> = { exp: '업무 경험', product: '같은 제품', avail: '출근 가능 표시' };
+const WHY: Record<string, string> = { exp: '업무 경험', product: '같은 제품', avail: '대체 근무 신청' };
 /** 배치표 · 엑셀 양식에 적는 이름: 다른 부서에서 지원 온 사람은 「이름(2)」 */
 const nameOf = (p: Any) => (p.from ? `${p.name}(${p.from})` : p.name);
 const TAG: Record<string, string> = { sub: '대체', support: '지원', out: '일용직' };
@@ -244,6 +244,19 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
         </table>
       ))}
 
+      {/* 근로자가 이 날 · 이 교대에 대체 근무를 신청해 둔 사람. 「+」나 「사람 찾기」를 누르면 이 사람들이 맨 앞에 나온다 */}
+      {d.availPeople.length > 0 && (
+        <div className="card avail-card">
+          <strong>대체 근무 신청 <span className="avail-n">{d.availPeople.length}명</span></strong>
+          <span className="muted">{md(d.date)} {shiftText}에 나올 수 있다고 한 사람입니다. 사람이 모자랄 때 「+」를 누르면 맨 앞에 나옵니다.</span>
+          <div className="avail-list">
+            {d.availPeople.map((p: Any) => (
+              <span key={p.personId} className="avail-chip">{p.name}<small>{p.factory} · {CREW_SHORT[p.crew as 'A'] ?? p.crew}조{p.gender && ` · ${p.gender}`}</small></span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {dlg?.kind === 'person' && <PersonDialog d={d} dlg={dlg} act={act} say={say} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'fill' && <FillDialog d={d} dlg={dlg} act={act} say={say} minsLeft={minsLeft} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'rest' && <RestDialog d={d} dlg={dlg} act={act} onClose={() => setDlg(null)} />}
@@ -281,7 +294,7 @@ function PersonDialog({ d, dlg, act, say, onClose }: { d: Any; dlg: Any; act: Ta
   const seen = new Set<string>([...here.map((o: Any) => o.personId), ...g.people.map((o: Any) => o.personId)]);
   const off = (recs ?? []).filter((c) => !seen.has(c.personId)).map((c) => ({
     personId: c.personId, name: c.name, kind: 'off', spare: false,
-    info: [c.company, CREW_SHORT[c.crew as 'A'] ? `${CREW_SHORT[c.crew as 'A']}조` : '', `이번 달 ${c.monthDays}일 근무`, c.avail && '출근 가능 표시', c.phone && `☎ ${c.phone}`].filter(Boolean).join(' · '),
+    info: [c.company, CREW_SHORT[c.crew as 'A'] ? `${CREW_SHORT[c.crew as 'A']}조` : '', `이번 달 ${c.monthDays}일 근무`, c.avail && '대체 근무 신청', c.phone && `☎ ${c.phone}`].filter(Boolean).join(' · '),
   }));
   const q = find.trim();
   const list = [...here, ...off].filter((o) => !q || o.name.includes(q));
@@ -401,7 +414,7 @@ function FillDialog({ d, dlg, act, say, minsLeft, onClose }: { d: Any; dlg: Any;
                     <div className="rec-name">
                       <strong>{c.name}</strong>
                       <span className={`badge rec-kind ${c.type === 'standby' ? 'standby' : other ? 'other' : 'off'}`}>{c.type === 'standby' ? '대기' : '휴무'}</span>
-                      {c.avail && <span className="badge badge-ok">출근 가능</span>}
+                      {c.avail && <span className="badge badge-ok">대체 근무 신청</span>}
                       {req && <span className={`badge ${req.status === 'sent' ? 'badge-wait' : 'badge-danger'}`}>{REQ_TEXT[req.status]}{req.status === 'sent' && ` ${minsLeft(req.expiresAt) > 90 ? `${Math.round(minsLeft(req.expiresAt) / 60)}시간` : `${minsLeft(req.expiresAt)}분`}`}</span>}
                     </div>
                     <div className="rec-why">{[c.company, CREW_SHORT[c.crew as 'A'] ? `${CREW_SHORT[c.crew as 'A']}조` : '', ...why].filter(Boolean).join(' · ')}{warn && <span className="rec-warn"> · ⚠ {warn}</span>}</div>

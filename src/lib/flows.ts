@@ -680,13 +680,18 @@ export function setPlace(s: State, personId: string, o: { factoryId?: string; cr
   if (o.crew !== undefined) setCrew(s, personId, o.crew, today);
 }
 
-/** 쉬는 날 「나올 수 있어요」 표시를 켜거나 끈다. */
-export function setAvail(s: State, personId: string, date: string, on: boolean) {
+/** 대체 근무 신청을 켜거나 끈다(쉬는 날에 그 교대에 나올 수 있다). 교대를 안 주면 주간 · 야간 모두 */
+export function setAvail(s: State, personId: string, date: string, on: boolean, shift?: Shift) {
   person(s, personId);
-  const cur = new Set(s.settings.avail?.[date] ?? []);
-  if (on) cur.add(personId); else cur.delete(personId);
   const next = { ...(s.settings.avail ?? {}) };
-  if (cur.size) next[date] = [...cur]; else delete next[date];
+  const put = (key: string, yes: boolean) => {
+    const cur = new Set(next[key] ?? []);
+    if (yes) cur.add(personId); else cur.delete(personId);
+    if (cur.size) next[key] = [...cur]; else delete next[key];
+  };
+  // 예전 표시(교대 구분 없음)는 두 교대로 풀어 놓고 고친다
+  if (next[date]?.includes(personId)) { put(date, false); put(`${date}|day`, true); put(`${date}|night`, true); }
+  for (const sh of shift ? [shift] : (['day', 'night'] as Shift[])) put(`${date}|${sh}`, on);
   s.settings.avail = next;
   touch(s);
 }
@@ -698,7 +703,7 @@ export function pruneSettings(s: State, today: string) {
     Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => dateOf(k) >= from));
   const st = s.settings;
   if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
-  if (Object.keys(st.avail ?? {}).some((k) => k < addDays(today, -1))) st.avail = keep(st.avail, (k) => k, addDays(today, -1));
+  if (Object.keys(st.avail ?? {}).some((k) => k.slice(0, 10) < addDays(today, -1))) st.avail = keep(st.avail, (k) => k.slice(0, 10), addDays(today, -1));
   if (Object.keys(st.deptDone ?? {}).some((k) => k.slice(0, 10) < old)) st.deptDone = keep(st.deptDone, (k) => k.slice(0, 10), old);
   if (Object.keys(st.sentNeed ?? {}).some((k) => k.slice(0, 10) < old)) st.sentNeed = keep(st.sentNeed, (k) => k.slice(0, 10), old);
   if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);

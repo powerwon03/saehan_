@@ -7,7 +7,7 @@ import {
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
-import { LEAVE_KINDS, LINE_ROLE, ROLES } from '@/lib/labels';
+import { AVAIL_DAYS, LEAVE_KINDS, LINE_ROLE, ROLES } from '@/lib/labels';
 import { LANGS } from '@/lib/i18n';
 import { currentDuty, shiftStartMs } from './views';
 
@@ -647,12 +647,14 @@ export function workerAction(s: State, now: number, personId: string, a: A): unk
       return;
     }
     case 'avail': {
-      // 쉬는 날 「나올 수 있어요」: 결원이 생기면 먼저 연락받는다
+      // 대체 근무 신청: 쉬는 날에 그 교대(주간 · 야간)에 나올 수 있다고 알린다. 결원이 생기면 먼저 연락받는다.
+      // 누르면 바로 신청되고 다시 누르면 취소된다. 지난 날짜는 고칠 수 없고, 앞으로 한 달까지만 받는다
       const d = dateOf(a.date);
       const today = seoul(now).date;
-      if (d < today || d > addDays(today, 14)) throw new FlowError('앞으로 14일 안의 날짜만 표시할 수 있습니다.');
+      if (d < today) throw new FlowError('지난 날짜는 바꿀 수 없습니다.');
+      if (d > addDays(today, AVAIL_DAYS)) throw new FlowError('앞으로 한 달 안의 날짜만 신청할 수 있습니다.');
       if (bool(a.on) && scheduledShift(s, p, d)) throw new FlowError('그날은 원래 근무일입니다.');
-      setAvail(s, personId, d, bool(a.on));
+      setAvail(s, personId, d, bool(a.on), a.shift === 'day' || a.shift === 'night' ? a.shift : undefined);
       return;
     }
     case 'leaveCancel':

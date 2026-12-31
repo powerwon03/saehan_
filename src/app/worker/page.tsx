@@ -11,6 +11,7 @@ type View =
   | { k: 'home' }
   | { k: 'leave' }
   | { k: 'history' }
+  | { k: 'sub' }
   | { k: 'password' }
   | { k: 'done'; msg: DictKey; sub?: DictKey; undo?: boolean };
 
@@ -145,6 +146,50 @@ export default function Worker() {
     );
   }
 
+  // 대체 근무 신청: 앞으로 한 달 달력에 내 근무일(주간 · 야간)과 쉬는 날이 적혀 있다.
+  // 쉬는 날을 누르면 아래에 그 날의 주간 · 야간 큰 버튼이 나오고, 누르면 바로 신청 · 다시 누르면 취소된다. 근무일과 지난 날짜는 누를 수 없다
+  if (view.k === 'sub') {
+    const picked = v.cal.find((x: Any) => x.date === pick && x.canAvail);
+    const first = dow(v.cal[0].date);
+    return (
+      <div className="w-wrap">
+        {top}
+        <h1 className="w-title">{t('subApply')}</h1>
+        <p className="w-note" style={{ textAlign: 'left', margin: '0 0 12px' }}>{t('subApplyHint')}</p>
+        <div className="w-cal-head">{[0, 1, 2, 3, 4, 5, 6].map((n) => <span key={n}>{weekday(lang, n)}</span>)}</div>
+        <div className="w-days w-week w-cal">
+          {Array.from({ length: first }, (_, i) => <span key={`b${i}`} />)}
+          {v.cal.map((x: Any, i: number) => {
+            const mark = x.status === 'work' ? t(x.shift) : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+            const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.canAvail ? 'can' : '', pick === x.date && x.canAvail ? 'sel' : ''].join(' ');
+            return (
+              <button key={x.date} className={`wd ${cls}`} disabled={!x.canAvail} onClick={() => setPick(x.date)}>
+                <span className="dn">{i === 0 || x.date.slice(8) === '01' ? md(x.date) : +x.date.slice(8)}</span>
+                <span className="ds">{x.avail ? [x.availDay ? `✓${t('day')}` : '', x.availNight ? `✓${t('night')}` : ''].filter(Boolean).join('\n') : mark}</span>
+              </button>
+            );
+          })}
+        </div>
+        {picked ? (
+          <div className="w-sub-row">
+            <span className="w-sub-date">{md(picked.date)}<small>{weekday(lang, dow(picked.date))}</small></span>
+            {(['day', 'night'] as const).map((sh) => {
+              const on = sh === 'day' ? picked.availDay : picked.availNight;
+              return (
+                <button key={sh} className={`${sh}${on ? ' on' : ''}`} aria-pressed={!!on} disabled={busy}
+                  onClick={() => send({ type: 'avail', date: picked.date, shift: sh, on: !on })}>
+                  <span className="ic" aria-hidden>{on ? '✓' : sh === 'day' ? '☀' : '☾'}</span>{t(sh)}
+                </button>
+              );
+            })}
+          </div>
+        ) : <p className="w-sub-ask">{t('subPickDay')}</p>}
+        {error}
+        <button className="w-btn outline" style={{ marginTop: 14 }} onClick={home}>{t('home')}</button>
+      </div>
+    );
+  }
+
   if (view.k === 'history') {
     return (
       <div className="w-wrap">
@@ -228,20 +273,21 @@ export default function Worker() {
         {v.week.map((x: Any) => {
           const mark = x.status === 'work' ? t(x.shift) : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
           const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.date === today.date ? 'now' : ''].join(' ');
+          // 보기만 하는 칸이다. 대체 근무 신청은 아래 「대체 근무 신청」 창에서 한다
           return (
-            <button key={x.date} className={cls} disabled={busy || !x.canAvail}
-              onClick={() => send({ type: 'avail', date: x.date, on: !x.avail })}>
+            <div key={x.date} className={`wd ${cls}`}>
               <span className="dw">{weekday(lang, dow(x.date))}</span>
               <span className="dn">{+x.date.slice(8)}</span>
               <span className="ds">{x.avail ? t('availMark') : mark}</span>
-              <span className="df">{x.status === 'work' ? [factory(x.factoryId, x.factory), x.sub ? t('subWork') : ''].filter(Boolean).join('\n') : ''}</span>
-            </button>
+              <span className="df">{x.status === 'work'
+                ? [factory(x.factoryId, x.factory), x.sub ? t('subWork') : ''].filter(Boolean).join('\n')
+                : x.avail ? [x.availDay ? t('day') : '', x.availNight ? t('night') : ''].filter(Boolean).join('\n') : ''}</span>
+            </div>
           );
         })}
       </div>
-      {v.week.some((x: Any) => x.canAvail) && <p className="w-note" style={{ marginTop: -6 }}>{t('availAsk')}</p>}
       <button className="w-btn primary" onClick={() => setView({ k: 'leave' })}>{t('leave')}</button>
-      <button className="w-btn outline" onClick={() => setView({ k: 'history' })}>{t('history')}</button>
+      <button className="w-btn outline" onClick={() => setView({ k: 'sub' })}>{t('subApply')}</button>
       {error}
       {v.leaves.length > 0 && (
         <div className="w-leaves">
@@ -255,7 +301,10 @@ export default function Worker() {
           ))}
         </div>
       )}
-      {!demo && <button className="w-link" style={{ marginTop: 12 }} onClick={() => setView({ k: 'password' })}>비밀번호 바꾸기</button>}
+      <div className="w-foot">
+        <button className="w-link" onClick={() => setView({ k: 'history' })}>{t('history')}</button>
+        {!demo && <button className="w-link" onClick={() => setView({ k: 'password' })}>비밀번호 바꾸기</button>}
+      </div>
     </div>
   );
 }

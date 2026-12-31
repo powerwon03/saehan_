@@ -136,8 +136,12 @@ export const canDo = (p: Person, post: Post) => !(p.gender === 'M' && (post.role
 export const needOverride = (s: State, date: string, shift: Shift, postId: string): number | undefined =>
   s.settings.needOverrides?.[`${date}|${shift}|${postId}`];
 
-/** 쉬는 날 「나올 수 있어요」를 눌러 둔 사람인지 */
-export const isAvail = (s: State, personId: string, date: string) => !!s.settings.avail?.[date]?.includes(personId);
+/** 그 날 대체 근무를 신청해 둔 사람인지. 교대를 주면 그 교대에 신청했는지, 안 주면 어느 교대든 */
+export const isAvail = (s: State, personId: string, date: string, shift?: Shift) => {
+  const m = s.settings.avail ?? {};
+  if (m[date]?.includes(personId)) return true; // 예전 표시(교대 구분 없음)는 두 교대 모두
+  return (shift ? [shift] : (['day', 'night'] as Shift[])).some((sh) => !!m[`${date}|${sh}`]?.includes(personId));
+};
 
 // ───────────────────────── 5.3 필요 인원 ─────────────────────────
 
@@ -579,7 +583,7 @@ export function recommend(s: State, slot: Slot): Candidate[] {
     const sameFactory = p.factoryId === slot.factoryId;
     const hours = weekHours(s, p, slot.date);
     const monthDays = monthWorkDays(s, p, slot.date);
-    const avail = type === 'off' && isAvail(s, p.id, slot.date);
+    const avail = type === 'off' && isAvail(s, p.id, slot.date, slot.shift);
     // 쉬는 사람의 대체근무 순서(아래 sort 참고)에 쓰는 값
     const owed = type === 'off' ? owedRests(s, p.id, slot.date)[0] ?? null : null;
     const weekRest = type === 'off' && restedInWeek(s, p, slot.date);

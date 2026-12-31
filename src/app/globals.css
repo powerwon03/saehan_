@@ -332,14 +332,12 @@ table.grid.plan td.past { opacity: .55; }
 .admin-top .btn.on { background: rgba(255, 255, 255, .18); border-color: #fff; }
 
 /* ───────── 추가: 근무자 1주 근무표 · 휴무 사유 ───────── */
-.w-week button { padding: 6px 0 5px; gap: 1px; min-height: 76px; }
-.w-week button:disabled { cursor: default; opacity: 1; color: inherit; background: var(--surface); }
-.w-week button.day, .w-week button.day:disabled { background: var(--day); color: var(--day-ink); border-color: transparent; }
-.w-week button.night, .w-week button.night:disabled { background: var(--navy); color: #fff; border-color: transparent; }
-.w-week button.rest, .w-week button.rest:disabled { background: var(--surface-2); color: #7a8496; border-color: transparent; }
-.w-week button.rest:not(:disabled) { border: 1px dashed #9aa3b2; cursor: pointer; }
-.w-week button.avail, .w-week button.avail:disabled { background: var(--ok-bg); color: var(--ok); border: 2px solid var(--ok); }
-.w-week button.now { box-shadow: 0 0 0 2px var(--navy-2); }
+.w-week .wd { display: flex; flex-direction: column; align-items: center; padding: 6px 0 5px; gap: 1px; min-height: 76px; border-radius: 10px; border: 1px solid transparent; background: var(--surface); }
+.w-week .wd.day { background: var(--day); color: var(--day-ink); }
+.w-week .wd.night { background: var(--navy); color: #fff; }
+.w-week .wd.rest { background: var(--surface-2); color: #7a8496; }
+.w-week .wd.avail { background: var(--ok-bg); color: var(--ok); border: 2px solid var(--ok); }
+.w-week .wd.now { box-shadow: 0 0 0 2px var(--navy-2); }
 .w-week .df { font-size: 10px; font-weight: 600; min-height: 13px; line-height: 1.25; text-align: center; white-space: pre-line; }
 .w-why { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
 .w-why button { min-height: 48px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); font-size: 16px; font-weight: 700; cursor: pointer; }
@@ -463,3 +461,35 @@ table.grid.eval tr.turn-last td{background:#eef1f7}
 table.grid.dept .slot{white-space:nowrap}
 table.grid.dept td.c-people{min-width:190px}
 table.grid.dept td.c-line{white-space:nowrap}
+/* 근무자: 대체 근무 신청 창. 쉬는 날 한 줄에 큰 버튼 두 개(주간 · 야간). 켜면 근무표와 같은 색(주간 노랑, 야간 남색)으로 채워진다 */
+.w-sub{display:flex;flex-direction:column;gap:8px}
+.w-sub-row{display:flex;align-items:center;gap:8px}
+.w-sub-date{flex:0 0 74px;font-size:17px;font-weight:800;display:flex;flex-direction:column;line-height:1.2}
+.w-sub-date small{font-size:12px;font-weight:600;color:var(--text-2)}
+.w-sub-row button{flex:1 1 0;min-height:56px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface);color:var(--text-2);font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+.w-sub-row button .ic{font-size:18px;line-height:1}
+.w-sub-row button.day.on{background:var(--day);border-color:#d9a300;color:var(--day-ink)}
+.w-sub-row button.night.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.w-sub-row button:disabled{opacity:.6}
+.w-foot{display:flex;justify-content:center;gap:22px;margin-top:10px}
+/* 배치 화면 아래: 이 교대에 대체 근무를 신청한 사람 */
+.avail-card{display:flex;flex-direction:column;gap:6px;padding:14px 18px;margin-bottom:14px;font-size:14px}
+.avail-card>.muted{font-size:13px}
+.avail-n{color:#1f6feb;margin-left:4px}
+.avail-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.avail-chip{display:inline-flex;align-items:baseline;gap:6px;padding:5px 12px;border-radius:8px;background:var(--ok-bg);color:var(--ok);font-weight:700;white-space:nowrap}
+.avail-chip small{font-size:11px;font-weight:600;opacity:.85}
+/* 근무자: 대체 근무 신청 달력(앞으로 한 달). 근무일은 근무표와 같은 색, 쉬는 날은 점선 칸이고 누를 수 있다 */
+.w-cal-head{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:4px;text-align:center;font-size:12px;font-weight:700;color:var(--text-2)}
+.w-cal{margin-bottom:12px}
+.w-cal button.wd{min-height:62px;padding:6px 0 4px;cursor:default;font:inherit}
+.w-cal button.wd:disabled{opacity:1}
+.w-cal button.wd.day,.w-cal button.wd.day:disabled{background:var(--day);color:var(--day-ink)}
+.w-cal button.wd.night,.w-cal button.wd.night:disabled{background:var(--navy);color:#fff}
+.w-cal button.wd.rest:disabled{background:var(--surface-2);color:#7a8496}
+.w-cal button.wd.can{background:var(--surface);color:var(--text);border:1.5px dashed #9aa3b2;cursor:pointer}
+.w-cal button.wd.can.avail{background:var(--ok-bg);color:var(--ok);border:2px solid var(--ok)}
+.w-cal button.wd.sel{box-shadow:0 0 0 3px var(--navy-2)}
+.w-cal .dn{font-size:15px;font-weight:800}
+.w-cal .ds{font-size:10.5px;font-weight:700;line-height:1.25;white-space:pre-line;text-align:center}
+.w-sub-ask{text-align:center;font-size:16px;font-weight:700;color:var(--text-2);padding:16px 0;margin:0;border:1.5px dashed var(--border);border-radius:12px}

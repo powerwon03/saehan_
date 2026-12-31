@@ -442,7 +442,52 @@ describe('규칙', () => {
   });
 });
 
-describe('쉬는 날 「나올 수 있어요」(휴일 대체 근무)', () => {
+describe('대체 근무 신청(쉬는 날에 주간 · 야간 나올 수 있다고 알린다)', () => {
+  it('주간 · 야간을 따로 신청하고, 신청한 교대의 사람 찾기에서만 맨 앞에 나온다', () => {
+    const s = seedDemo();
+    short(s, 1);
+    const list = recommend(s, { ...slot, postId: W }).filter((c) => c.type === 'off');
+    const last = list[list.length - 1].personId;
+    // 야간만 신청: 주간 사람 찾기에서는 앞에 오지 않는다
+    workerAction(s, NOW, last, { type: 'avail', date: D, shift: 'night', on: true });
+    expect([isAvail(s, last, D, 'day'), isAvail(s, last, D, 'night'), isAvail(s, last, D)]).toEqual([false, true, true]);
+    expect(recommend(s, { ...slot, postId: W }).find((c) => c.personId === last)!.avail).toBe(false);
+    // 주간도 신청하면 주간 사람 찾기 맨 앞에 나온다
+    workerAction(s, NOW, last, { type: 'avail', date: D, shift: 'day', on: true });
+    expect(recommend(s, { ...slot, postId: W })[0]).toMatchObject({ personId: last, avail: true });
+    // 근무자 화면: 2주 근무표에 교대별로 표시되고, 신청 창에는 앞으로 한 달의 쉬는 날만 나온다
+    const v = workerView(s, NOW, last)!;
+    expect(v.week).toHaveLength(14);
+    expect(v.week[0]).toMatchObject({ date: D, avail: true, availDay: true, availNight: true });
+    // 신청 창 달력: 오늘부터 한 달, 근무일과 쉬는 날이 모두 나오고 쉬는 날만 누를 수 있다
+    expect(v.cal).toHaveLength(31);
+    expect([v.cal[0].date, v.cal[30].date]).toEqual([D, addDays(D, 30)]);
+    expect(v.cal[0]).toMatchObject({ status: 'off', canAvail: true, availDay: true, availNight: true });
+    const me = s.people.find((p) => p.id === last)!;
+    expect(v.cal.every((x) => x.canAvail === !scheduledShift(s, me, x.date))).toBe(true);
+    expect(v.cal.some((x) => x.status === 'work' && x.shift === 'day') && v.cal.some((x) => x.status === 'work' && x.shift === 'night')).toBe(true);
+    // 관리자 배치 화면: 그 교대에 신청한 사람으로 보인다
+    expect(deptView(s, NOW, { date: D, shift: 'day' }).availPeople.map((p) => p.personId)).toEqual([last]);
+    // 다시 누르면 그 교대만 취소된다
+    workerAction(s, NOW, last, { type: 'avail', date: D, shift: 'day', on: false });
+    expect([isAvail(s, last, D, 'day'), isAvail(s, last, D, 'night')]).toEqual([false, true]);
+    expect(deptView(s, NOW, { date: D, shift: 'day' }).availPeople).toEqual([]);
+    expect(deptView(s, NOW, { date: D, shift: 'night' }).availPeople.map((p) => p.personId)).toEqual([last]);
+    // 지난 날짜는 고칠 수 없고, 한 달이 넘는 날짜는 받지 않는다
+    expect(() => workerAction(s, NOW, last, { type: 'avail', date: addDays(D, -1), shift: 'day', on: false })).toThrow('지난 날짜');
+    expect(() => workerAction(s, NOW, last, { type: 'avail', date: addDays(D, 31), shift: 'day', on: true })).toThrow('한 달');
+  });
+
+  it('예전에 교대 구분 없이 남긴 표시는 주간 · 야간 모두 신청한 것으로 보고, 한 교대만 끌 수 있다', () => {
+    const s = seedDemo();
+    const [z] = offOf(s, 1);
+    s.settings.avail = { [D]: [z] };
+    expect([isAvail(s, z, D, 'day'), isAvail(s, z, D, 'night')]).toEqual([true, true]);
+    workerAction(s, NOW, z, { type: 'avail', date: D, shift: 'night', on: false });
+    expect([isAvail(s, z, D, 'day'), isAvail(s, z, D, 'night')]).toEqual([true, false]);
+    expect(s.settings.avail).toEqual({ [`${D}|day`]: [z] });
+  });
+
   it('근무자가 눌러 두면 추천 맨 앞에 나오고, 근무일에는 누를 수 없다', () => {
     const s = seedDemo();
     short(s, 1);
@@ -480,7 +525,7 @@ describe('근무자 화면', () => {
     const s = seedDemo();
     const p = s.people.find((x) => x.factoryId === 'f1' && x.crew === 'A' && x.role === '검사원')!;
     const week = workerView(s, NOW, p.id)!.week;
-    expect(week).toHaveLength(7);
+    expect(week).toHaveLength(14);
     for (const [i, d] of week.entries()) {
       expect(d.date).toBe(addDays(D, i));
       expect(d.shift).toBe(scheduledShift(s, p, d.date));
