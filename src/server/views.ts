@@ -466,7 +466,8 @@ export function evalView(s: State, now: number, q: { month?: string }) {
   // 휴무 순번(지금 기준): 같은 부서 · 조 · 구분 안에서 양식 순서(직무코드 번호 순). 지난번에 누구까지 쉬었는지와 다음 차례
   const turn = new Map(restView(s, now).units.flatMap((u) => u.people.map((x, i) => [x.id, { no: i + 1, last: x.last, next: x.next, lastRest: x.lastRest, owed: x.owed }] as const)));
   const groupOrder: Record<string, number> = { M: 0, W: 1, F: 2 };
-  const rows = s.people.filter((p) => p.active).map((p) => {
+  // 반장 · OP 는 변동이 없어 근태 평가에 넣지 않는다(배치 · 휴무 순번과 같다)
+  const rows = s.people.filter((p) => p.active && PLACE_GROUPS.includes(groupOfPerson(p))).map((p) => {
     let scheduled = 0, worked = 0, extra = 0;
     for (const d of days) {
       const sched = scheduledShift(s, p, d);
@@ -490,7 +491,7 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     const missed = n('absent') + n('sick') + leaveOther;
     return {
       id: p.id, empNo: p.empNo, name: p.name, company: p.affiliation, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, role: p.role,
-      // 구분(남 BOX&운반 · 여 품질검사 · 반장/OP)과 휴무 순번. 반장 · OP 는 순번이 없다(null)
+      // 구분(남 BOX&운반 · 여 품질검사)과 휴무 순번
       group: groupOfPerson(p), groupLabel: GROUP_LABEL[groupOfPerson(p)], turn: turn.get(p.id) ?? null,
       scheduled, worked, extra, absent: n('absent'), sick: n('sick'), leave: leaveOther, excused, rest,
       asked: accepted + refused + silent, accepted, refused, silent,
@@ -498,8 +499,8 @@ export function evalView(s: State, now: number, q: { month?: string }) {
       rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
     };
   });
-  // 「교대 근무표」 양식에 적힌 순서: 부서 → 조 → 남(M) · 여(W) → 직무코드 번호. 반장 · OP 도 직무코드 자리(AM1 …)에 나온다.
-  // 휴무 순번도 이 순서로 돌아서 「지난번」 바로 아래가 「다음」이다. 직무코드가 없는 사람은 구분(남 · 여 · 반장/OP) → 이름 순서
+  // 「교대 근무표」 양식에 적힌 순서: 부서 → 조 → 남(M) · 여(W) → 직무코드 번호.
+  // 휴무 순번도 이 순서로 돌아서 「지난번」 바로 아래가 「다음」이다. 직무코드가 없는 사람은 구분(남 · 여) → 이름 순서
   const fOrder = new Map(s.factories.map((f, i) => [f.name, i]));
   const sexOf = (r: { empNo: string; group: string }) => {
     const m = r.empNo.trim().match(/^.+-[ABC]([MW])\d+$/i);

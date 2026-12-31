@@ -246,13 +246,14 @@ describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 양식 순서(
     const ev = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && r.group === 'W');
     expect(ev.map((r) => r.empNo)).toEqual(list.map((_, i) => `PET1-AW${i + 1}`));
     expect(ev.map((r) => [r.turn!.last, r.turn!.next])).toEqual(list.map((_, i) => [false, i === 0]));
-    // 반장 · OP 도 양식처럼 직무코드 자리에 나온다: AM1(반장) → AM2 → AW1 …
+    // 남자가 여자보다 먼저 나온다(AM … → AW …). 반장 · OP 는 근태 평가에 나오지 않는다
     const men = s.people.filter((p) => p.active && p.factoryId === 'f1' && p.crew === 'A' && groupOfPerson(p) === 'M').slice(0, 1);
     const lead = s.people.filter((p) => p.active && p.factoryId === 'f1' && p.crew === 'A' && groupOfPerson(p) === 'F').slice(0, 1);
     lead[0].empNo = 'PET1-AM1';
-    men[0].empNo = 'PET1-AM2';
-    const top = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && /^PET1-A/.test(r.empNo)).slice(0, 3);
-    expect(top.map((r) => [r.empNo, r.group])).toEqual([['PET1-AM1', 'F'], ['PET1-AM2', 'M'], ['PET1-AW1', 'W']]);
+    men[0].empNo = 'PET1-AM4';
+    const top = evalView(s, NOW, {}).rows.filter((r) => r.factory === '1공장' && r.crew === 'A' && /^PET1-A/.test(r.empNo)).slice(0, 2);
+    expect(top.map((r) => [r.empNo, r.group])).toEqual([['PET1-AM4', 'M'], ['PET1-AW1', 'W']]);
+    expect(evalView(s, NOW, {}).rows.some((r) => r.id === lead[0].id)).toBe(false);
     // 순번대로 1번이 쉬면 1번이 「지난번」, 바로 아래 2번이 「다음」
     adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: list.length - 1 } } });
     adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
@@ -295,8 +296,9 @@ describe('휴무 순번: 같은 부서 · 조 · 구분 안에서 양식 순서(
     expect(ev.map((r) => r.turn!.no)).toEqual(names.map((_, i) => i + 1));
     expect(ev[1].turn).toMatchObject({ last: true, next: false, lastRest: D, owed: 1 });
     expect(ev[2].turn).toMatchObject({ last: false, next: true, lastRest: null, owed: 0 });
-    // 반장 · OP 는 순번이 없다
-    expect(evalView(s, NOW, {}).rows.filter((r) => r.group === 'F').every((r) => r.turn === null)).toBe(true);
+    // 반장 · OP 는 근태 평가에 나오지 않는다
+    expect(s.people.some((p) => p.active && groupOfPerson(p) === 'F')).toBe(true);
+    expect(evalView(s, NOW, {}).rows.every((r) => r.group !== 'F' && r.turn !== null)).toBe(true);
     // 다른 조 · 다른 구분의 순번은 그대로다
     expect(restView(s, NOW).units.find((x) => x.factoryId === 'f1' && x.crew === 'B' && x.group === 'W')!.people.every((p) => !p.last)).toBe(true);
     // 마지막 사람까지 쉬었으면 처음으로 돌아온다
