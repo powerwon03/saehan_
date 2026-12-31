@@ -519,30 +519,30 @@ table.grid.dept td.c-line{white-space:nowrap}
 table.grid.eval td.code{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
 /* 근태 평가: 「교대 근무표」 양식 모양(왼쪽 사람 칸 + 한 달 날짜 칸) */
 table.grid.eval.sheet{width:auto;border-radius:0;border:1px solid #b9c2d3;overflow:visible;border-collapse:separate;border-spacing:0}
-table.grid.eval.sheet th,table.grid.eval.sheet td{padding:9px 12px;font-size:15px;text-align:center;border:solid #d5dbe6;border-width:0 1px 1px 0;white-space:nowrap}
+table.grid.eval.sheet th,table.grid.eval.sheet td{padding:6px 9px;font-size:13.5px;text-align:center;border:solid #d5dbe6;border-width:0 1px 1px 0;white-space:nowrap}
 table.grid.eval.sheet thead th{background:#1b2a52;color:#fff;font-weight:700;border-color:#33457a}
-table.grid.eval.sheet thead th.mon{background:#17a2b8;font-size:17px;letter-spacing:1px}
-table.grid.eval.sheet thead th.dh{background:#fff;color:#1b2a52;min-width:40px;padding:5px 0;line-height:1.25;border-color:#d5dbe6}
+table.grid.eval.sheet thead th.mon{background:#17a2b8;font-size:15px;letter-spacing:1px}
+table.grid.eval.sheet thead th.dh{background:#fff;color:#1b2a52;min-width:33px;padding:4px 0;line-height:1.25;border-color:#d5dbe6}
 table.grid.eval.sheet thead th.dh.sat{color:#1f6feb}
 table.grid.eval.sheet thead th.dh.sun{color:#d63b3b}
 table.grid.eval.sheet thead th.dh.today{background:#fff3c4;box-shadow:inset 0 -3px 0 #e0892b}
-table.grid.eval.sheet td.crew{background:#e3efda;color:#1b2a52;font-size:26px;font-weight:800;min-width:48px}
-table.grid.eval.sheet td.crew small{display:block;font-size:12px;font-weight:600;color:#4a5468;margin-bottom:2px}
+table.grid.eval.sheet td.crew{background:#e3efda;color:#1b2a52;font-size:22px;font-weight:800;min-width:42px}
+table.grid.eval.sheet td.crew small{display:block;font-size:11px;font-weight:600;color:#4a5468;margin-bottom:2px}
 table.grid.eval.sheet td.kind{font-weight:600;background:#fff}
 table.grid.eval.sheet td.code{color:var(--text);font-variant-numeric:tabular-nums}
 table.grid.eval.sheet td.name{font-weight:600;position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 #b9c2d3}
 table.grid.eval.sheet thead th.name{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 #33457a}
 table.grid.eval.sheet tr.crew-top td{border-top:2px solid #1b2a52}
-table.grid.eval.sheet td.dc{padding:9px 0;min-width:40px;font-weight:700}
+table.grid.eval.sheet td.dc{padding:6px 0;min-width:33px;font-weight:700}
 table.grid.eval.sheet td.c-day{background:#ffff99;color:#3d3500}
 table.grid.eval.sheet td.c-night{background:#dce6f1;color:#1b2a52}
 table.grid.eval.sheet td.c-extra{background:#c9eecf;color:#0b6b2a;box-shadow:inset 0 0 0 2px #2e9e4f}
 table.grid.eval.sheet td.c-absent{background:#f8c9c9;color:#a01414}
 table.grid.eval.sheet td.c-leave{background:#e6dcf5;color:#4b2a86}
 table.grid.eval.sheet td.c-rest{background:#e3e6ea;color:#4a5468}
-.eval-key{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:0 0 12px;font-size:15px}
+.eval-key{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:0 0 10px;font-size:14px}
 .eval-key span{display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
-.eval-key i.ecell{font-style:normal;display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border-radius:5px;font-size:14px;font-weight:700;border:1px solid #d5dbe6}
+.eval-key i.ecell{font-style:normal;display:inline-flex;width:24px;height:24px;align-items:center;justify-content:center;border-radius:4px;font-size:13px;font-weight:700;border:1px solid #d5dbe6}
 .eval-key i.c-day{background:#ffff99;color:#3d3500}
 .eval-key i.c-night{background:#dce6f1;color:#1b2a52}
 .eval-key i.c-extra{background:#c9eecf;color:#0b6b2a;border-color:#2e9e4f}
