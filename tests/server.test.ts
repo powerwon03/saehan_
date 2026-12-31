@@ -144,7 +144,7 @@ describe('근무자 권한', () => {
     });
   });
 
-  it('「오늘 못 나와요」 → 관리자 화면에 결근 카드와 추천, 「잘못 눌렀어요」로 취소', async () => {
+  it('「오늘 못 나와요」 → 관리자 화면에 결근 카드와 추천, 「취소」 버튼으로 취소', async () => {
     await mutate(DEMO_COMPANY, (s, now) => {
       const { date } = seoul(now);
       const a = s.assignments.find((x) => x.postId === 'f1-L3')!;
