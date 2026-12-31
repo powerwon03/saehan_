@@ -498,10 +498,15 @@ export function evalView(s: State, now: number, q: { month?: string }) {
       rate: denom > 0 ? Math.round(((denom - missed) / denom) * 100) : null,
     };
   });
-  // 「교대 근무표」 양식에 적힌 순서: 부서 → 조 → 남 · 여 → 직무코드 번호. 휴무 순번도 이 순서로 돌아서 「지난번」 바로 아래가 「다음」이다
+  // 「교대 근무표」 양식에 적힌 순서: 부서 → 조 → 남(M) · 여(W) → 직무코드 번호. 반장 · OP 도 직무코드 자리(AM1 …)에 나온다.
+  // 휴무 순번도 이 순서로 돌아서 「지난번」 바로 아래가 「다음」이다. 직무코드가 없는 사람은 구분(남 · 여 · 반장/OP) → 이름 순서
   const fOrder = new Map(s.factories.map((f, i) => [f.name, i]));
+  const sexOf = (r: { empNo: string; group: string }) => {
+    const m = r.empNo.trim().match(/^.+-[ABC]([MW])\d+$/i);
+    return m ? (m[1].toUpperCase() === 'M' ? 0 : 1) : groupOrder[r.group];
+  };
   rows.sort((a, b) => (fOrder.get(a.factory) ?? 99) - (fOrder.get(b.factory) ?? 99) || a.crew.localeCompare(b.crew)
-    || groupOrder[a.group] - groupOrder[b.group] || codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko'));
+    || sexOf(a) - sexOf(b) || codeNo(a.empNo) - codeNo(b.empNo) || a.name.localeCompare(b.name, 'ko'));
   return { month, today, thisMonth: monthOf(today), rows };
 }
 
