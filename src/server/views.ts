@@ -387,6 +387,12 @@ export function deptView(s: State, now: number, q: { date?: string; shift?: stri
       && !I.asgPD.get(`${p.id}|${date}`)?.length && !I.absPD.get(`${p.id}|${date}`) && PLACE_GROUPS.includes(groupOfPerson(p)))
       .map((p) => ({ personId: p.id, name: p.name, factory: I.factory.get(p.factoryId)?.name ?? '', crew: p.crew, group: groupOfPerson(p), gender: GROUP_GENDER[groupOfPerson(p)] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ko')),
+    // 이 교대에 회사 사정으로 쉬게 된 사람과, 그 사람이 휴무 공지를 확인했는지
+    restNotices: s.absences.filter((a) => a.date === date && a.shift === shift && a.kind === 'rest' && a.personId && I.person.has(a.personId))
+      .map((a) => ({
+        personId: a.personId, name: I.person.get(a.personId)!.name, factory: I.factory.get(a.factoryId)?.name ?? '',
+        seen: !!(s.settings.notices ?? []).find((n) => n.personId === a.personId && n.date === date && n.shift === shift && n.kind === 'rest')?.seenAt,
+      })).sort((a, b) => a.name.localeCompare(b.name, 'ko')),
     pendingLeaves: alertsView(s, now).total,
   };
 }
@@ -558,9 +564,16 @@ export function workerView(s: State, now: number, personId: string) {
     const leave = !a && !ab && s.leaves.some((l) => l.personId === p.id && l.date === d && l.status === 'approved');
     const duty = a ? a.shift : ab || leave ? null : sched;
     const fid = a?.factoryId ?? p.factoryId;
+    // 내 휴무 신청(반려된 것보다 대기 · 승인을 먼저)
+    const lv = s.leaves.find((x) => x.personId === p.id && x.date === d && x.status !== 'rejected') ?? s.leaves.find((x) => x.personId === p.id && x.date === d);
     return {
       date: d, shift: duty, factoryId: fid, factory: I.factory.get(fid)?.name ?? '',
       status: ab ? (ab.kind === 'leave' || ab.kind === 'rest' ? 'leave' : 'absent') : leave ? 'leave' : duty ? 'work' : 'off',
+      // 원래 근무일인지(그 교대), 회사 사정으로 쉬게 된 날인지
+      sched, companyRest: ab?.kind === 'rest',
+      leaveId: lv?.id ?? null, leaveStatus: lv?.status ?? null,
+      // 근무일(내일부터 한 달)에만 휴무를 신청할 수 있다. 이미 신청했거나 빠지기로 된 날은 안 된다
+      canLeave: !!sched && !ab && d > todayDate && d <= addDays(todayDate, AVAIL_DAYS) && (!lv || lv.status === 'rejected'),
       sub: a?.source === 'sub' || (!!a && !sched),
       // 대체 근무를 신청해 둔 날인지(교대별)
       avail: isAvail(s, p.id, d), availDay: isAvail(s, p.id, d, 'day'), availNight: isAvail(s, p.id, d, 'night'),
@@ -615,6 +628,7 @@ export function workerView(s: State, now: number, personId: string) {
       date, shift,
       times: shift ? shiftTimes(s, shift) : null,
       status: abs ? (abs.kind === 'leave' || abs.kind === 'rest' ? 'leave' : 'absent') : shift ? 'work' : 'off',
+      companyRest: abs?.kind === 'rest',
       place: confirmed && asg ? place(asg.factoryId, asg.postId) : null,
       factoryId,
       factory: I.factory.get(factoryId)?.name ?? '',
@@ -628,6 +642,10 @@ export function workerView(s: State, now: number, personId: string) {
       place: place(req.ab!.factoryId, req.ab!.postId), expiresAt: req.r.expiresAt,
     } : null,
     takenId: taken?.id ?? null,
+    // 아직 확인하지 않은 일정 변동 알림(회사 사정 휴무, 다시 나오는 날, 쉬는 날 근무, 대체 근무 취소). 지난 날짜 것은 보여 주지 않는다
+    notices: (s.settings.notices ?? []).filter((n) => n.personId === p.id && !n.seenAt && n.date >= addDays(todayDate, -1))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))
+      .map((n) => ({ id: n.id, kind: n.kind, date: n.date, shift: n.shift, times: shiftTimes(s, n.shift) })),
     // 오늘 이후의 내 휴무 신청
     leaves: s.leaves.filter((l) => l.personId === p.id && l.date >= todayDate)
       .sort((a, b) => (a.date < b.date ? -1 : 1)).map((l) => ({ id: l.id, date: l.date, status: l.status, kind: l.kind })),

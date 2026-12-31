@@ -62,6 +62,8 @@ export default function Worker() {
   const WHY: [string, DictKey][] = [['병원', 'whyHospital'], ['경조사', 'whyFamily'], ['개인 사정', 'whyPersonal'], ['기타', 'whyOther']];
   const whyText = (kind: string) => { const k = WHY.find(([v]) => v === kind)?.[1]; return k ? t(k) : ''; };
   const fmt = (d: string) => `${md(d)} (${weekday(lang, dow(d))})`;
+  const STATUS: Record<string, string> = { pending: t('pending'), approved: t('approved'), rejected: t('rejected') };
+  const NOTICE: Record<string, DictKey> = { rest: 'noticeRest', back: 'noticeBack', work: 'noticeWork', cancel: 'noticeCancel' };
   const serverNow = () => Date.parse(v.now) + (Date.now() - fetchedAt.current);
 
   async function send(body: Any, done?: (result: string) => void) {
@@ -146,44 +148,85 @@ export default function Worker() {
     );
   }
 
-  // 대체 근무 신청: 앞으로 한 달 달력에 내 근무일(주간 · 야간)과 쉬는 날이 적혀 있다.
-  // 쉬는 날을 누르면 아래에 그 날의 주간 · 야간 큰 버튼이 나오고, 누르면 바로 신청 · 다시 누르면 취소된다. 근무일과 지난 날짜는 누를 수 없다
+  // 한 달 근무표: 오늘부터 한 달 달력에 내 근무일(주간 · 야간)과 쉬는 날이 적혀 있다. 날짜를 누르면 아래에 그 날 할 수 있는 것이 나온다.
+  //  · 근무일(내일부터): 「근무 안 됨」 = 휴무 신청(사유를 고르고 보낸다. 관리자가 승인한다)
+  //  · 쉬는 날: 대체 근무 신청(주간 · 야간 큰 버튼. 누르면 바로 신청, 다시 누르면 취소)
   if (view.k === 'sub') {
-    const picked = v.cal.find((x: Any) => x.date === pick && x.canAvail);
+    const picked = v.cal.find((x: Any) => x.date === pick);
     const first = dow(v.cal[0].date);
+    const leaveTag = (x: Any) => (x.leaveStatus === 'pending' ? t('pending') : '');
     return (
       <div className="w-wrap">
         {top}
-        <h1 className="w-title">{t('subApply')}</h1>
-        <p className="w-note" style={{ textAlign: 'left', margin: '0 0 12px' }}>{t('subApplyHint')}</p>
+        <h1 className="w-title">{t('monthView')}</h1>
+        <p className="w-note" style={{ textAlign: 'left', margin: '0 0 12px' }}>{t('calHint')}</p>
         <div className="w-cal-head">{[0, 1, 2, 3, 4, 5, 6].map((n) => <span key={n}>{weekday(lang, n)}</span>)}</div>
         <div className="w-days w-week w-cal">
           {Array.from({ length: first }, (_, i) => <span key={`b${i}`} />)}
           {v.cal.map((x: Any, i: number) => {
-            const mark = x.status === 'work' ? t(x.shift) : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
-            const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.canAvail ? 'can' : '', pick === x.date && x.canAvail ? 'sel' : ''].join(' ');
+            const mark = x.status === 'work' ? t(x.shift) : x.companyRest ? t('companyRest') : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+            const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.canAvail ? 'can' : '', x.leaveStatus === 'pending' ? 'asked' : '',
+              i === 0 ? 'now' : '', pick === x.date ? 'sel' : ''].join(' ');
             return (
-              <button key={x.date} className={`wd ${cls}`} disabled={!x.canAvail} onClick={() => setPick(x.date)}>
+              <button key={x.date} className={`wd ${cls}`} onClick={() => { setPick(x.date); setWhy(''); }}>
+                <span className="dw">{i === 0 ? t('todayMark') : ''}</span>
                 <span className="dn">{i === 0 || x.date.slice(8) === '01' ? md(x.date) : +x.date.slice(8)}</span>
-                <span className="ds">{x.avail ? [x.availDay ? `✓${t('day')}` : '', x.availNight ? `✓${t('night')}` : ''].filter(Boolean).join('\n') : mark}</span>
+                <span className="ds">{x.avail ? [x.availDay ? `✓${t('day')}` : '', x.availNight ? `✓${t('night')}` : ''].filter(Boolean).join('\n') : [mark, leaveTag(x)].filter(Boolean).join('\n')}</span>
               </button>
             );
           })}
         </div>
-        {picked ? (
-          <div className="w-sub-row">
-            <span className="w-sub-date">{md(picked.date)}<small>{weekday(lang, dow(picked.date))}</small></span>
-            {(['day', 'night'] as const).map((sh) => {
-              const on = sh === 'day' ? picked.availDay : picked.availNight;
-              return (
-                <button key={sh} className={`${sh}${on ? ' on' : ''}`} aria-pressed={!!on} disabled={busy}
-                  onClick={() => send({ type: 'avail', date: picked.date, shift: sh, on: !on })}>
-                  <span className="ic" aria-hidden>{on ? '✓' : sh === 'day' ? '☀' : '☾'}</span>{t(sh)}
+        {!picked && <p className="w-sub-ask">{t('calPickDay')}</p>}
+        {picked && (
+          <div className="w-panel">
+            <div className="w-panel-head">
+              <strong>{fmt(picked.date)}</strong>
+              {picked.status === 'work'
+                ? <span><span className={`w-shift ${picked.shift}`}>{t(picked.shift)}</span> {factory(picked.factoryId, picked.factory)}</span>
+                : <span className="muted">{picked.companyRest ? t('companyRest') : picked.status === 'leave' ? t('dayOff') : picked.status === 'absent' ? t('absentMark') : t('restDay')}</span>}
+            </div>
+            {/* 쉬는 날: 대체 근무 신청 */}
+            {picked.canAvail && (
+              <>
+                <div className="w-label">{t('subApply')}</div>
+                <div className="w-sub-row">
+                  {(['day', 'night'] as const).map((sh) => {
+                    const on = sh === 'day' ? picked.availDay : picked.availNight;
+                    return (
+                      <button key={sh} className={`${sh}${on ? ' on' : ''}`} aria-pressed={!!on} disabled={busy}
+                        onClick={() => send({ type: 'avail', date: picked.date, shift: sh, on: !on })}>
+                        <span className="ic" aria-hidden>{on ? '✓' : sh === 'day' ? '☀' : '☾'}</span>{t(sh)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="w-note" style={{ margin: '8px 0 0' }}>{t('subApplyHint')}</p>
+              </>
+            )}
+            {/* 근무일: 근무 안 됨 = 휴무 신청 */}
+            {picked.canLeave && (
+              <>
+                <div className="w-label">{t('leave')} · {t('leaveWhy')}</div>
+                <div className="w-why">
+                  {WHY.map(([kind, key]) => (
+                    <button key={kind} className={why === kind ? 'sel' : ''} onClick={() => setWhy(kind)}>{t(key)}</button>
+                  ))}
+                </div>
+                <button className="w-btn danger" style={{ marginBottom: 0 }} disabled={!why || busy}
+                  onClick={() => send({ type: 'leave', date: picked.date, kind: why }, () => setWhy(''))}>
+                  {t('leaveSend')}
                 </button>
-              );
-            })}
+              </>
+            )}
+            {picked.leaveStatus && picked.leaveStatus !== 'rejected' && !picked.companyRest && (
+              <div className="w-leave-row" style={{ border: 0, padding: 0 }}>
+                <span>{t('leave')}</span>
+                <span className={`badge ${picked.leaveStatus === 'approved' ? 'badge-ok' : 'badge-wait'}`}>{STATUS[picked.leaveStatus]}</span>
+                {picked.leaveStatus === 'pending' && <button className="btn btn-sm" disabled={busy} onClick={() => send({ type: 'leaveCancel', id: picked.leaveId })}>{t('cancelLeave')}</button>}
+              </div>
+            )}
           </div>
-        ) : <p className="w-sub-ask">{t('subPickDay')}</p>}
+        )}
         {error}
         <button className="w-btn outline" style={{ marginTop: 14 }} onClick={home}>{t('home')}</button>
       </div>
@@ -247,15 +290,22 @@ export default function Worker() {
   const place = today.place
     ? `${factory(today.place.factoryId, today.place.factory)} ${today.place.code}`
     : factory(today.factoryId, today.factory);
-  const STATUS: Record<string, string> = { pending: t('pending'), approved: t('approved'), rejected: t('rejected') };
-
   return (
     <div className="w-wrap">
       {top}
       <div className="w-name">{t('hello', { name: v.me.name })}</div>
+      {/* 일정이 바뀌었다는 알림: 회사 사정 휴무, 다시 나오는 날, 쉬는 날 근무, 대체 근무 취소. 「확인했어요」를 누르면 없어진다 */}
+      {v.notices.map((n: Any) => (
+        <div key={n.id} className={`w-notice ${n.kind}`} role="alert">
+          <div className="w-notice-tag">{t('noticeTitle')}</div>
+          <div className="w-notice-when">{fmt(n.date)} <span className={`w-shift ${n.shift}`}>{t(n.shift)}</span> {n.times.start} ~ {n.times.end}</div>
+          <div className="w-notice-msg">{t(NOTICE[n.kind])}</div>
+          <button className="w-btn primary" style={{ marginBottom: 0 }} disabled={busy} onClick={() => send({ type: 'noticeSeen', id: n.id })}>{t('noticeOk')}</button>
+        </div>
+      ))}
       <div className="w-label">{t('todayWork')} · {fmt(today.date)}</div>
       {reported ? (
-        <div className="w-card off"><div className="w-big">{t('alreadyReported')}</div></div>
+        <div className="w-card off"><div className="w-big">{today.companyRest ? t('noticeRest') : t('alreadyReported')}</div></div>
       ) : today.shift ? (
         <div className={`w-card ${today.shift}`}>
           <span className="chip">{t(today.shift)}</span>
@@ -271,7 +321,7 @@ export default function Worker() {
       <div className="w-label" style={{ marginTop: 6 }}>{t('week')}</div>
       <div className="w-days w-week">
         {v.week.map((x: Any) => {
-          const mark = x.status === 'work' ? t(x.shift) : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
+          const mark = x.status === 'work' ? t(x.shift) : x.companyRest ? t('companyRest') : x.status === 'leave' ? t('dayOff') : x.status === 'absent' ? t('absentMark') : t('off');
           const cls = [x.status === 'work' ? x.shift : 'rest', x.avail ? 'avail' : '', x.date === today.date ? 'now' : ''].join(' ');
           // 보기만 하는 칸이다. 대체 근무 신청은 아래 「대체 근무 신청」 창에서 한다
           return (
@@ -286,8 +336,10 @@ export default function Worker() {
           );
         })}
       </div>
-      <button className="w-btn primary" onClick={() => setView({ k: 'leave' })}>{t('leave')}</button>
-      <button className="w-btn outline" onClick={() => setView({ k: 'sub' })}>{t('subApply')}</button>
+      <button className="w-btn primary two" onClick={() => { setPick(null); setWhy(''); setView({ k: 'sub' }); }}>
+        <span>{t('monthView')}</span><small>{t('monthViewSub')}</small>
+      </button>
+      <button className="w-btn outline" onClick={() => setView({ k: 'leave' })}>{t('leave')}</button>
       {error}
       {v.leaves.length > 0 && (
         <div className="w-leaves">

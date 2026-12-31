@@ -257,6 +257,20 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
         </div>
       )}
 
+      {/* 회사 사정으로 쉬게 된 사람: 근로자 화면에 휴무 공지가 가고, 「확인했어요」를 눌렀는지 보인다 */}
+      {d.restNotices.length > 0 && (
+        <div className="card avail-card">
+          <strong>휴무 공지 <span className="avail-n">{d.restNotices.length}명</span>
+            <span className="muted" style={{ fontWeight: 500, marginLeft: 8 }}>확인 {d.restNotices.filter((p: Any) => p.seen).length}명</span></strong>
+          <span className="muted">{md(d.date)} {shiftText}에 회사 사정으로 쉬게 된 사람입니다. 근로자 화면에 공지가 뜨고, 본인이 확인하면 「확인」으로 바뀝니다.</span>
+          <div className="avail-list">
+            {d.restNotices.map((p: Any) => (
+              <span key={p.personId} className={`avail-chip${p.seen ? '' : ' wait'}`}>{p.name}<small>{p.seen ? '확인' : '미확인'}</small></span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {dlg?.kind === 'person' && <PersonDialog d={d} dlg={dlg} act={act} say={say} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'fill' && <FillDialog d={d} dlg={dlg} act={act} say={say} minsLeft={minsLeft} onClose={() => setDlg(null)} />}
       {dlg?.kind === 'rest' && <RestDialog d={d} dlg={dlg} act={act} onClose={() => setDlg(null)} />}

@@ -3,7 +3,7 @@ import type { AbsenceKind, Crew, Gender, Lang, Person, Post, Shift, State } from
 import { effectivePlan, grpId, ix, scheduledShift, touch, uid, type Group } from '@/lib/engine';
 import {
   autoAssign, autoDept, cancelAbsence, cancelLeave, confirmBoard, decideLeave, FlowError, giveRest, placeForAbsence,
-  placeGroup, placeManual, pruneSettings, seenNeed, setPlace, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
+  placeGroup, placeManual, pruneSettings, seenNeed, seenNotice, setPlace, requestGroup, setAvail, setCrew, tidyGroups, replaceAssignment, reportAbsence, requestLeave, respondRequest, sendRequests, setPlan, swapPerson, unassign, toLine, offLine, foldLine, sendNeed,
 } from '@/lib/flows';
 import { validPattern } from '@/lib/calendar';
 import { addDays, dow, isDate, planWeekShifts, seoul } from '@/lib/dates';
@@ -522,7 +522,7 @@ function runAdmin(s: State, now: number, a: A): unknown {
       replaceAssignment(s, str(a.assignmentId), str(a.personId), now);
       return;
     case 'unassign':
-      unassign(s, str(a.assignmentId));
+      unassign(s, str(a.assignmentId), now);
       return;
     // 반장: 관리자가 준 명단 안에서 라인에 넣고 뺀다
     case 'toLine':
@@ -641,11 +641,16 @@ export function workerAction(s: State, now: number, personId: string, a: A): unk
     case 'leave': {
       const d = dateOf(a.date);
       const today = seoul(now).date;
-      if (d <= today || d > addDays(today, 14)) throw new FlowError('앞으로 14일 안의 날짜만 신청할 수 있습니다.');
+      // 한 달 근무표(달력)에서 근무일을 눌러 신청한다. 오늘은 「오늘 못 나와요」로 알린다
+      if (d <= today || d > addDays(today, AVAIL_DAYS)) throw new FlowError('앞으로 한 달 안의 날짜만 신청할 수 있습니다.');
       const kind = LEAVE_KINDS.includes(a.kind as never) ? str(a.kind) : '기타';
       requestLeave(s, personId, d, now, kind);
       return;
     }
+    case 'noticeSeen':
+      // 일정 변동 알림(회사 사정 휴무 등)을 확인했다
+      seenNotice(s, personId, str(a.id), now);
+      return;
     case 'avail': {
       // 대체 근무 신청: 쉬는 날에 그 교대(주간 · 야간)에 나올 수 있다고 알린다. 결원이 생기면 먼저 연락받는다.
       // 누르면 바로 신청되고 다시 누르면 취소된다. 지난 날짜는 고칠 수 없고, 앞으로 한 달까지만 받는다

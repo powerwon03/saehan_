@@ -162,6 +162,21 @@ export interface LeaveRequest {
   createdAt: string;
 }
 
+/**
+ * 근로자에게 가는 일정 변동 알림(화면 안 알림). 근로자가 「확인」을 누르면 seenAt 이 적힌다.
+ *  rest = 나오는 날인데 회사 사정으로 쉬게 됨, back = 다시 나오는 날이 됨,
+ *  work = 쉬는 날인데 근무하게 됨(관리자가 직접 넣음), cancel = 잡혀 있던 대체 근무가 취소됨
+ */
+export interface Notice {
+  id: string;
+  personId: string;
+  kind: 'rest' | 'back' | 'work' | 'cancel';
+  date: string;
+  shift: Shift;
+  at: string;
+  seenAt?: string;
+}
+
 export interface Message {
   id: string;
   /** null = 관리자 쪽 알림 */
@@ -238,6 +253,8 @@ export interface Settings {
    * 누르기 전에는 부서 명단이 비어 보이고, 반장은 그 교대의 라인 배치를 시작할 수 없다.
    */
   deptDone?: Record<string, string>;
+  /** 근로자에게 보낸 일정 변동 알림(최근 것만 남긴다) */
+  notices?: Notice[];
 }
 
 export interface State {

@@ -442,6 +442,88 @@ describe('규칙', () => {
   });
 });
 
+describe('근로자에게 가는 일정 변동 알림(화면 안 알림)', () => {
+  const notices = (s: State, id: string) => workerView(s, NOW, id)!.notices;
+  const dept = (s: State) => deptView(s, NOW, { date: D, shift: 'day' });
+
+  it('회사 사정으로 쉬게 되면 휴무 공지가 가고, 확인하면 없어지며 관리자에게 확인 여부가 보인다', () => {
+    const s = seedSent();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const p = dept(s).depts[0].groups.find((g) => g.group === 'W')!.people[0];
+    adminAction(s, NOW, { type: 'giveRest', personId: p.personId, date: D, shift: 'day' });
+    expect(notices(s, p.personId).map((n) => [n.kind, n.date, n.shift])).toEqual([['rest', D, 'day']]);
+    expect(dept(s).restNotices).toEqual([expect.objectContaining({ personId: p.personId, seen: false })]);
+    // 달력에는 회사 휴무로 나온다
+    expect(workerView(s, NOW, p.personId)!.cal[0]).toMatchObject({ status: 'leave', companyRest: true, canLeave: false, canAvail: false });
+    // 다른 사람의 알림은 확인할 수 없다
+    const other = s.people.find((x) => x.id !== p.personId)!;
+    workerAction(s, NOW, other.id, { type: 'noticeSeen', id: notices(s, p.personId)[0].id });
+    expect(notices(s, p.personId)).toHaveLength(1);
+    workerAction(s, NOW, p.personId, { type: 'noticeSeen', id: notices(s, p.personId)[0].id });
+    expect(notices(s, p.personId)).toEqual([]);
+    expect(dept(s).restNotices[0].seen).toBe(true);
+    // 휴무를 취소하면 「다시 나오는 날」 알림이 간다
+    adminAction(s, NOW, { type: 'cancelAbsence', absenceId: s.absences.find((a) => a.personId === p.personId && a.date === D)!.id });
+    expect(notices(s, p.personId).map((n) => n.kind)).toEqual(['back']);
+    expect(dept(s).restNotices).toEqual([]);
+  });
+
+  it('아직 안 본 휴무 공지는 휴무가 취소되면 함께 없어진다(볼 것이 없다)', () => {
+    const s = seedSent();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const p = dept(s).depts[0].groups.find((g) => g.group === 'W')!.people[0];
+    adminAction(s, NOW, { type: 'giveRest', personId: p.personId, date: D, shift: 'day' });
+    adminAction(s, NOW, { type: 'cancelAbsence', absenceId: s.absences.find((a) => a.personId === p.personId && a.date === D)!.id });
+    expect(notices(s, p.personId)).toEqual([]);
+  });
+
+  it('쉬는 사람을 관리자가 바로 넣으면 「근무하게 되었습니다」, 빼면 「취소」 알림이 간다. 요청을 수락한 사람에게는 가지 않는다', () => {
+    const s = seedSent();
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    adminAction(s, NOW, { type: 'groupNeed', ...slot, group: 'W', need: dept(s).depts[0].groups.find((g) => g.group === 'W')!.count + 2 });
+    const [a, b] = offOf(s, 2);
+    // a: 바로 배치
+    adminAction(s, NOW, { type: 'placeGroup', ...slot, group: 'W', personId: a });
+    expect(notices(s, a).map((n) => n.kind)).toEqual(['work']);
+    workerAction(s, NOW, a, { type: 'noticeSeen', id: notices(s, a)[0].id });
+    const asg = s.assignments.find((x) => x.personId === a && x.date === D)!;
+    adminAction(s, NOW, { type: 'unassign', assignmentId: asg.id });
+    expect(notices(s, a).map((n) => n.kind)).toEqual(['cancel']);
+    // b: 요청을 받고 스스로 수락 → 알림 없음
+    adminAction(s, NOW, { type: 'requestGroup', ...slot, group: 'W', personIds: [b] });
+    workerAction(s, NOW + MIN, b, { type: 'respond', requestId: s.requests.find((r) => r.personId === b)!.id, accept: true });
+    expect(notices(s, b)).toEqual([]);
+  });
+
+  it('자동 배치로 쉬게 된 사람에게도 휴무 공지가 간다', () => {
+    const s = seedRaw();
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: 3 } } });
+    adminAction(s, NOW, { type: 'sendNeed', factoryId: 'f2', date: D, shifts: { day: { W: 99, M: 99 } } });
+    adminAction(s, NOW, { type: 'autoDept', date: D, shift: 'day' });
+    const rested = s.absences.filter((x) => x.date === D && x.kind === 'rest');
+    if (rested.length) {
+      expect(notices(s, rested[0].personId).map((n) => n.kind)).toEqual(['rest']);
+      expect(dept(s).restNotices.length).toBe(rested.length);
+    }
+    expect((s.settings.notices ?? []).filter((n) => n.kind === 'rest').length).toBe(rested.length);
+  });
+});
+
+describe('한 달 근무표에서 근무일을 눌러 휴무를 신청한다', () => {
+  it('내일부터 한 달 안의 근무일만 신청할 수 있고, 신청하면 달력에 승인 대기로 나온다', () => {
+    const s = seedDemo();
+    const p = s.people.find((x) => x.factoryId === 'f1' && x.crew === 'A' && x.active)!;
+    const cal = () => workerView(s, NOW, p.id)!.cal;
+    expect(cal()[0]).toMatchObject({ date: D, status: 'work', canLeave: false }); // 오늘은 「오늘 못 나와요」로 알린다
+    const far = cal().filter((x) => x.canLeave).at(-1)!;
+    expect(far.date > addDays(D, 14)).toBe(true); // 14일 뒤의 근무일도 된다
+    workerAction(s, NOW, p.id, { type: 'leave', date: far.date, kind: '병원' });
+    expect(cal().find((x) => x.date === far.date)).toMatchObject({ leaveStatus: 'pending', canLeave: false, status: 'work' });
+    expect(() => workerAction(s, NOW, p.id, { type: 'leave', date: addDays(D, 31), kind: '병원' })).toThrow('한 달');
+    expect(() => workerAction(s, NOW, p.id, { type: 'leave', date: D, kind: '병원' })).toThrow('한 달');
+  });
+});
+
 describe('대체 근무 신청(쉬는 날에 주간 · 야간 나올 수 있다고 알린다)', () => {
   it('주간 · 야간을 따로 신청하고, 신청한 교대의 사람 찾기에서만 맨 앞에 나온다', () => {
     const s = seedDemo();

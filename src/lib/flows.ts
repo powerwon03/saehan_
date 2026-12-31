@@ -2,12 +2,13 @@
 // 배치 확정, 직접 고치기, 5.6 결근 처리, 대체 요청·응답·만료, 5.8 휴무.
 import type {
   Absence, AbsenceKind, Assignment, AssignSource, Board, Crew, LeaveRequest, Message, Person, Shift, State, SubRequest,
+ Notice,
 } from './types';
 import {
   boardId, cannotWorkExtra, deptPlaced, dutyOn, effectivePlan, filledAt, monthWorkDays, groupMembers, groupNeed, needSet, groupOfPerson, groupOfPost, grpId, grpInfo, isGrp, isOut, ix, mkAssignment, needRow, needs, placeOfCode, restRotation, AUTO_REST,
   outInfo, planAssign, scheduledShift, standbyPeople, touch, uid, unavailable, type Group,
 } from './engine';
-import { addDays, iso, seoulMs } from './dates';
+import { addDays, iso, seoul, seoulMs } from './dates';
 import { GROUP_LABEL, KIND_LABEL, LINE_ROLE, SHIFT_LABEL, md } from './labels';
 
 export class FlowError extends Error {}
@@ -17,6 +18,34 @@ const MAX_MESSAGES = 500;
 export function notify(s: State, personId: string | null, body: string, channel: Message['channel'], now: number) {
   s.messages.push({ id: uid('ms'), personId, body, channel, at: iso(now) });
   if (s.messages.length > MAX_MESSAGES) s.messages.splice(0, s.messages.length - MAX_MESSAGES);
+}
+
+const MAX_NOTICES = 400;
+/** 서로 지우는 알림: 쉬라고 했다가 다시 나오라고 하면(또는 그 반대) 아직 안 본 앞의 알림과 함께 없앤다 */
+const UNDOES: Record<Notice['kind'], Notice['kind']> = { rest: 'back', back: 'rest', work: 'cancel', cancel: 'work' };
+
+/**
+ * 근로자에게 일정 변동을 알린다: 화면 안 알림(settings.notices)을 남기고, 보낼 글(messages, channel 'push')도 함께 적는다.
+ * 문자 · 알림톡을 붙일 때는 이 함수가 남기는 'push' 메시지를 발송하면 된다(지금은 발송하지 않는다).
+ * 같은 사람 · 같은 날 · 같은 교대의 알림은 마지막 것만 남긴다.
+ */
+export function sendNotice(s: State, o: { personId: string; kind: Notice['kind']; date: string; shift: Shift }, now: number, body: string) {
+  notify(s, o.personId, body, 'push', now);
+  const all = s.settings.notices ?? [];
+  const prev = all.find((n) => n.personId === o.personId && n.date === o.date && n.shift === o.shift);
+  const rest = all.filter((n) => n !== prev);
+  // 아직 안 본 알림을 되돌리는 알림이면 둘 다 없앤다(근로자가 볼 것이 없다)
+  const undone = prev && !prev.seenAt && UNDOES[prev.kind] === o.kind;
+  s.settings.notices = (undone ? rest : [...rest, { id: uid('nt'), ...o, at: iso(now) }]).slice(-MAX_NOTICES);
+  touch(s);
+}
+
+/** 근로자가 알림을 확인했다 */
+export function seenNotice(s: State, personId: string, id: string, now: number) {
+  const all = s.settings.notices ?? [];
+  if (!all.some((n) => n.id === id && n.personId === personId && !n.seenAt)) return;
+  s.settings.notices = all.map((n) => (n.id === id ? { ...n, seenAt: iso(now) } : n));
+  touch(s);
 }
 
 export function getBoard(s: State, date: string, shift: Shift, factoryId: string): Board {
@@ -150,6 +179,7 @@ export function placeManual(
   }
   const a = mkAssignment(s, row, p, o.date, o.shift, source, true, '직접 배치', now);
   addAsg(s, a);
+  if (source === 'sub') sendNotice(s, { personId: p.id, kind: 'work', date: o.date, shift: o.shift }, now, `${o.date} ${SHIFT_LABEL[o.shift]} 쉬는 날이지만 근무하게 되었습니다`);
   return a;
 }
 
@@ -178,8 +208,13 @@ export function replaceAssignment(s: State, assignmentId: string, newPersonId: s
 }
 
 /** 자리에서 빼서 대기로 돌린다. */
-export function unassign(s: State, assignmentId: string) {
+export function unassign(s: State, assignmentId: string, now?: number) {
+  const a = s.assignments.find((x) => x.id === assignmentId);
   delAsg(s, assignmentId);
+  // 잡혀 있던 대체 근무를 뺐으면 그 사람에게 알린다
+  if (a && now !== undefined && a.source === 'sub' && ix(s).person.has(a.personId) && a.date >= seoul(now).date) {
+    sendNotice(s, { personId: a.personId, kind: 'cancel', date: a.date, shift: a.shift }, now, `${a.date} ${SHIFT_LABEL[a.shift]} 대체 근무가 취소되었습니다`);
+  }
 }
 
 // ───────────── 라인 배치(반장) ─────────────
@@ -292,7 +327,7 @@ export function reportAbsence(
 export function giveRest(s: State, o: { personId: string; date: string; shift: Shift }, now: number) {
   const ab = reportAbsence(s, { ...o, kind: 'rest', reportedBy: 'support', reason: '인원 여유' }, now);
   if (!ab) throw new FlowError('이미 그날 빠지는 것으로 등록된 사람입니다.');
-  notify(s, o.personId, `${o.date} ${SHIFT_LABEL[ab.shift]} 근무는 쉬는 날로 바뀌었습니다`, 'push', now);
+  sendNotice(s, { personId: o.personId, kind: 'rest', date: o.date, shift: ab.shift }, now, `${o.date} ${SHIFT_LABEL[ab.shift]} 근무는 쉬는 날로 바뀌었습니다`);
   return ab;
 }
 
@@ -318,6 +353,7 @@ export function cancelAbsence(s: State, absenceId: string, now: number) {
     if (row && here < row.need && free) addAsg(s, { ...ab.restore, id: uid('as'), counted: false });
   }
   if (p) notify(s, null, `${p.name} 신고 취소 · ${ab.date} ${SHIFT_LABEL[ab.shift]}`, 'admin', now);
+  if (p && ab.kind === 'rest') sendNotice(s, { personId: p.id, kind: 'back', date: ab.date, shift: ab.shift }, now, `${ab.date} ${SHIFT_LABEL[ab.shift]} 근무는 다시 나오는 날로 바뀌었습니다`);
   return true;
 }
 
@@ -371,6 +407,7 @@ export function placeForAbsence(s: State, absenceId: string, personId: string, n
   const mine = s.requests.find((r) => r.absenceId === ab.id && r.personId === p.id && r.status === 'sent');
   if (mine) { mine.status = 'accepted'; mine.respondedAt = iso(now); }
   filled(s, ab, p, now);
+  if (!standby) sendNotice(s, { personId: p.id, kind: 'work', date: ab.date, shift: ab.shift }, now, `${ab.date} ${SHIFT_LABEL[ab.shift]} 쉬는 날이지만 근무하게 되었습니다`);
 }
 
 // ───────────── 부서 자동 배치(관리자) ─────────────
@@ -448,8 +485,8 @@ export function autoDept(s: State, date: string, shift: Shift, now: number) {
     }
   }
   // 쉬게 된 사람 · 다시 나오게 된 사람에게만 알린다
-  for (const id of nowRest) if (!wasRest.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 쉬는 날로 바뀌었습니다`, 'push', now);
-  for (const id of wasRest) if (!nowRest.has(id) && ix(s).person.has(id)) notify(s, id, `${date} ${SHIFT_LABEL[shift]} 근무는 다시 나오는 날로 바뀌었습니다`, 'push', now);
+  for (const id of nowRest) if (!wasRest.has(id)) sendNotice(s, { personId: id, kind: 'rest', date, shift }, now, `${date} ${SHIFT_LABEL[shift]} 근무는 쉬는 날로 바뀌었습니다`);
+  for (const id of wasRest) if (!nowRest.has(id) && ix(s).person.has(id)) sendNotice(s, { personId: id, kind: 'back', date, shift }, now, `${date} ${SHIFT_LABEL[shift]} 근무는 다시 나오는 날로 바뀌었습니다`);
   // 반장 · OP 는 배치에서 빼므로 세지 않는다. 배치된 사람은 필요 인원이 정해진 곳에만 있다
   const all = cells;
   return {
@@ -705,6 +742,7 @@ export function pruneSettings(s: State, today: string) {
   if (Object.keys(st.needOverrides ?? {}).some((k) => k.slice(0, 10) < old)) st.needOverrides = keep(st.needOverrides, (k) => k.slice(0, 10), old);
   if (Object.keys(st.avail ?? {}).some((k) => k.slice(0, 10) < addDays(today, -1))) st.avail = keep(st.avail, (k) => k.slice(0, 10), addDays(today, -1));
   if (Object.keys(st.deptDone ?? {}).some((k) => k.slice(0, 10) < old)) st.deptDone = keep(st.deptDone, (k) => k.slice(0, 10), old);
+  if (st.notices?.some((n) => n.date < addDays(today, -3))) st.notices = st.notices.filter((n) => n.date >= addDays(today, -3));
   if (Object.keys(st.sentNeed ?? {}).some((k) => k.slice(0, 10) < old)) st.sentNeed = keep(st.sentNeed, (k) => k.slice(0, 10), old);
   if (Object.keys(st.agencyConfirm ?? {}).some((k) => (k.split('|')[1] ?? '') < old)) st.agencyConfirm = keep(st.agencyConfirm, (k) => k.split('|')[1] ?? '', old);
 }
