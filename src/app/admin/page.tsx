@@ -3,7 +3,8 @@
 // 순서: 반장이 「인원수」에서 생산 배대를 보고 필요한 인원수를 보낸다 → 관리자(지원팀)가 「배치」에서 그 수에 맞춰 사람을 정한다.
 // 그래서 계정에 따라 메뉴가 다르다: 반장(leader)에게는 「인원수」만 있고, 관리자(admin)에게는 그 메뉴가 없다.
 // 서버도 같은 기준으로 막는다(src/server/roles.ts).
-// 가끔 쓰는 것(제품 · 라인, 관리자 비밀번호, 엑셀 가져오기)은 오른쪽 위 「관리」 버튼 안에 모았다.
+// 가끔 쓰는 것(부서별 정원, 관리자 · 반장 비밀번호, 엑셀 가져오기)은 오른쪽 위 「관리」 버튼 안에 모았다.
+// 제품 · 생산 라인은 반장이 하는 일이라 관리자 화면에 두지 않는다.
 // 「설정」 메뉴는 뺐다. 근무시간·교대 주기·배치 점수 등을 고치는 화면은 SettingsTab.tsx 에 그대로 있다.
 // 「생산계획」 메뉴도 뺐다(주 단위로 적는 화면은 Plan.tsx 에 그대로 있다). 반장의 「라인 배치」 화면도 뺐다: 누가 어느 라인에 설지는 시스템에서 정하지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -108,7 +109,7 @@ export default function Admin() {
   const leader = s.role === 'leader';
   const tabs = leader ? LEADER_TABS : TABS;
   const props: TabProps = { act, refresh, me, say, go: setTab };
-  // 「관리」 안의 화면: master = 제품 · 라인, import = 엑셀 가져오기
+  // 「관리」 안의 화면: master = 정원 · 비밀번호, import = 엑셀 가져오기
   const manage = tab === 'master' || tab === 'import';
 
   return (
@@ -126,7 +127,7 @@ export default function Admin() {
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <span className={`save save-${saving}`}>{SAVE_LABEL[saving]}</span>
           {leader && <span className="badge">반장 계정</span>}
-          {!leader && <button className={`btn btn-sm${manage ? ' on' : ''}`} title="제품 · 라인, 비밀번호, 엑셀 가져오기" onClick={() => setTab('master')}>관리</button>}
+          {!leader && <button className={`btn btn-sm${manage ? ' on' : ''}`} title="정원, 비밀번호, 엑셀 가져오기" onClick={() => setTab('master')}>관리</button>}
           {s.demo && !leader && (
             <button className="btn btn-sm" onClick={() => confirm('이 회사 데이터를 데모 처음 상태로 되돌릴까요?') && void act({ type: 'demoReset' })}>데모 초기화</button>
           )}
@@ -143,7 +144,7 @@ export default function Admin() {
           <div className="toolbar">
             <strong style={{ fontSize: 17, color: 'var(--navy)' }}>관리</strong>
             <div className="seg">
-              <button className={tab === 'master' ? 'on' : ''} onClick={() => setTab('master')}>제품 · 라인</button>
+              <button className={tab === 'master' ? 'on' : ''} onClick={() => setTab('master')}>정원 · 비밀번호</button>
               <button className={tab === 'import' ? 'on' : ''} onClick={() => setTab('import')}>엑셀 가져오기</button>
             </div>
           </div>
