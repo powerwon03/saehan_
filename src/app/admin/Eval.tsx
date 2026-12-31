@@ -1,7 +1,7 @@
 'use client';
 // 근태 평가: 「교대 근무표」 양식과 같은 모양의 한 달 표.
 // 왼쪽에 조 · 구분 · 성별 · 직무코드 · 소속회사 · 성명, 오른쪽에 그 달 1일부터 말일까지 하루에 한 칸.
-// 근무일은 「주」(노랑) · 「야」(파랑), 실제로 빠진 날은 결 · 병 · 휴 · 경 · 회, 쉬는 날에 나온 대체 근무는 초록 「주」 · 「야」.
+// 근무일은 「주」(노랑) · 「야」(파랑), 실제로 빠진 날은 결 · 휴 · 경 · 회, 쉬는 날에 나온 대체 근무는 초록 「주」 · 「야」.
 // 사람은 양식에 적힌 순서(부서 → 조 → 남 · 여 → 직무코드 번호)이고, 반장 · OP 는 나오지 않는다. 합계와 휴무 순번은 두지 않는다.
 import { useEffect, useState } from 'react';
 import { get, type Any } from '../client';
@@ -16,12 +16,11 @@ const CELL: Record<string, { text: string; cls: string; title: string }> = {
   '+D': { text: '주', cls: 'c-extra', title: '대체 근무(주간)' },
   '+N': { text: '야', cls: 'c-extra', title: '대체 근무(야간)' },
   결: { text: '결', cls: 'c-absent', title: '결근' },
-  병: { text: '병', cls: 'c-sick', title: '병가' },
   휴: { text: '휴', cls: 'c-leave', title: '휴무(개인)' },
   경: { text: '경', cls: 'c-leave', title: '휴무(경조사)' },
   회: { text: '회', cls: 'c-rest', title: '회사 휴무(인원 여유)' },
 };
-const KEY: [string, string][] = [['D', '주간'], ['N', '야간'], ['+D', '대체 근무'], ['결', '결근'], ['병', '병가'], ['휴', '휴무'], ['경', '경조사'], ['회', '회사 휴무']];
+const KEY: [string, string][] = [['D', '주간'], ['N', '야간'], ['+D', '대체 근무'], ['결', '결근'], ['휴', '휴무'], ['경', '경조사'], ['회', '회사 휴무']];
 /** 양식의 구분 이름 */
 const KIND: Record<string, string> = { M: '운반포장', W: '검사원' };
 
@@ -49,14 +48,26 @@ export default function Eval({ refresh, say, factory, find }: Pick<TabProps, 're
   const sameCrew = (a: Any, b: Any) => a.factory === b.factory && a.crew === b.crew;
   const sameKind = (a: Any, b: Any) => sameCrew(a, b) && a.group === b.group;
 
+  /**
+   * 엑셀로 받기: 화면과 같은 「교대 근무표」 양식 모양(색 · 합친 칸 · 월 띠)으로 낸다.
+   * 한 달에 파일 하나이고, 부서마다 시트가 하나씩 들어간다(화면에서 고른 부서 · 찾기와 상관없이 모든 부서).
+   */
   async function download() {
-    const XLSX = await import('xlsx');
-    const head = ['부서', '조', '구분', '성별', '직무코드', '소속회사', '성명', ...d.days.map((x: Any) => `${x.day}(${WEEKDAY[x.dow]})`)];
-    const body = rows.map((r) => [r.factory, crewOf(r), KIND[r.group] ?? r.groupLabel, sexOf(r), r.empNo, r.company, r.name,
-      ...r.cells.map((c: string) => (c ? `${c.startsWith('+') ? '대체 ' : ''}${CELL[c]?.text ?? c}` : ''))]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), '근태 평가');
-    XLSX.writeFile(wb, `근태평가_${d.month}.xlsx`);
+    try {
+      const { buildEvalSheet } = await import('@/lib/evalSheet');
+      const data = await buildEvalSheet({ month: d.month, days: d.days, rows: d.rows });
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `근태평가_${d.month}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      say(`${+d.month.slice(5)}월 근태 평가를 엑셀로 받았습니다.`);
+    } catch (e) {
+      say((e as Error).message, true);
+    }
   }
 
   return (

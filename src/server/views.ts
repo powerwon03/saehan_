@@ -485,14 +485,13 @@ export function evalView(s: State, now: number, q: { month?: string }) {
     const rest = n('rest');
     const leaveOther = leaves.length - excused;
     // 날짜 칸(「교대 근무표」 양식 모양): 그 달 1일부터 말일까지 하루에 한 칸.
-    //  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무, 빠진 날은 결(결근) · 병(병가) · 휴(개인 휴무) · 경(경조사) · 회(회사 휴무), 쉬는 날은 빈칸.
+    //  D 주간 · N 야간(근무일), +D · +N 쉬는 날에 나온 대체 근무, 빠진 날은 결(결근 · 병가) · 휴(개인 휴무) · 경(경조사) · 회(회사 휴무), 쉬는 날은 빈칸.
     //  지난 날은 기록대로, 앞날은 근무표와 이미 정해진 휴무 · 대체 근무대로 나온다
     const cells = allDays.map((d) => {
       const sched = scheduledShift(s, p, d);
       const ab = I.absPD.get(`${p.id}|${d}`);
       const kindOf = () => s.leaves.find((l) => l.personId === p.id && l.date === d && l.status === 'approved')?.kind ?? '';
-      if (ab?.kind === 'absent') return '결';
-      if (ab?.kind === 'sick') return '병';
+      if (ab?.kind === 'absent' || ab?.kind === 'sick') return '결'; // 병가는 따로 표시하지 않고 결근과 같이 적는다
       if (ab?.kind === 'rest') return '회';
       if (ab?.kind === 'leave' || (!ab && I.leavePD.has(`${p.id}|${d}`))) return EXCUSED_LEAVE.includes(kindOf()) ? '경' : '휴';
       const a = I.asgPD.get(`${p.id}|${d}`)?.[0];
