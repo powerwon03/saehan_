@@ -407,7 +407,8 @@ export function needView(s: State, now: number, q: { factoryId?: string; date?: 
   return {
     factoryId: factory.id, factory: factory.name, date,
     factories: s.factories.map((f) => ({ id: f.id, name: f.name })),
-    shifts: (['day', 'night'] as Shift[]).map((shift) => ({
+    // 화면에는 야간 → 주간 순서로 보인다
+    shifts: (['night', 'day'] as Shift[]).map((shift) => ({
       shift, times: shiftTimes(s, shift), placed: deptPlaced(s, date, shift),
       sentAt: s.settings.sentNeed?.[`${date}|${shift}|${factory.id}`]?.at ?? null,
       // 아직 정해지지 않은 수는 null (정원을 채워 보여 주지 않는다)

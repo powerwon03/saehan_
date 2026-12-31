@@ -365,7 +365,7 @@ function saveSettings(s: State, a: A) {
   if (Array.isArray(v.skillRates) && v.skillRates.length === 4) st.skillRates = v.skillRates.map((x, i) => int(x, 0, 100, st.skillRates[i]));
   const pat = str(v.cyclePattern, 60).toUpperCase();
   if (pat) {
-    if (!validPattern(pat)) throw new FlowError('교대 주기는 D(주간)·N(야간)·O(휴무) 글자로만 적고, D와 N이 모두 있어야 합니다.');
+    if (!validPattern(pat)) throw new FlowError('교대 주기는 N(야간)·D(주간)·O(휴무) 글자로만 적고, D와 N이 모두 있어야 합니다.');
     st.cyclePattern = pat;
   }
   const off = (v.crewOffsets ?? {}) as A;

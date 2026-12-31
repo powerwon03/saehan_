@@ -97,7 +97,7 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
 
   /**
    * 실제 「부서별 근무자 배치」 엑셀 양식(부서별인원배치현황)과 같은 모양으로 내보낸다.
-   * 양식처럼 이 교대 다음 교대(야간 → 다음 날 주간, 주간 → 그날 야간)도 배치가 끝나 있으면 아래에 함께 넣는다.
+   * 한 장에 야간 → 다음 날 주간 순서로 함께 넣는다(야간을 보고 있으면 다음 날 주간, 주간을 보고 있으면 전날 야간을 붙인다).
    */
   async function exportForm() {
     try {
@@ -109,20 +109,20 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
           groups: dep.groups.map((g: Any) => ({ group: g.group, gender: g.gender, label: g.label, count: g.count, diff: g.diff, names: g.people.map(nameOf) })),
         })),
       });
-      // 주간 · 야간을 한 장에 함께 낸다: 보고 있는 교대와 바로 다음 교대(아직 배치 전이면 빈 칸으로)
-      const next = d.shift === 'night' ? { date: addDays(d.date, 1), shift: 'day' } : { date: d.date, shift: 'night' };
-      const after = await get(`/api/admin/dept?${qs(next)}`);
-      const blocks = [block(d), block(after)];
+      // 야간 · 주간을 한 장에 함께 낸다: 위에 그날 야간, 아래에 다음 날 주간(아직 배치 전이면 빈 칸으로)
+      const other = d.shift === 'night' ? { date: addDays(d.date, 1), shift: 'day' } : { date: addDays(d.date, -1), shift: 'night' };
+      const pair = await get(`/api/admin/dept?${qs(other)}`);
+      const blocks = d.shift === 'night' ? [block(d), block(pair)] : [block(pair), block(d)];
       const data = await buildDeptForm(blocks, d.notice ?? undefined);
       const url = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `부서별인원배치현황_${d.date}_${shiftText}.xlsx`;
+      link.download = `부서별인원배치현황_${blocks[0].date}_야간_${blocks[1].date}_주간.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      say('엑셀 양식을 받았습니다(주간 · 야간 함께).');
+      say(`엑셀 양식을 받았습니다(${md(blocks[0].date)} 야간 · ${md(blocks[1].date)} 주간).`);
     } catch (e) {
       say((e as Error).message || '엑셀을 만들지 못했습니다.', true);
     }
@@ -132,8 +132,8 @@ export default function Dept({ act, refresh, say, onPending }: TabProps & { onPe
     <div style={{ maxWidth: 1160 }}>
       <div className="toolbar">
         <div className="seg">
-          <button className={d.shift === 'day' ? 'on' : ''} onClick={() => sel({ shift: 'day' })}>주간</button>
           <button className={d.shift === 'night' ? 'on' : ''} onClick={() => sel({ shift: 'night' })}>야간</button>
+          <button className={d.shift === 'day' ? 'on' : ''} onClick={() => sel({ shift: 'day' })}>주간</button>
         </div>
         <button className="btn btn-sm" onClick={() => sel({ date: addDays(d.date, -1) })}>이전 날</button>
         <input type="date" value={d.date} onChange={(e) => e.target.value && sel({ date: e.target.value })} aria-label="날짜"

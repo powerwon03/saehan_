@@ -955,18 +955,18 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     const s = seedRaw();
     s.settings.clockOffsetMin = -300; // 체험 회사: 시계를 5시간 당겨 두었다. NOW 는 당겨진 시계, 실제 시각은 5시간 뒤다
     send(s, { day: { W: 5 } });
-    expect(form(s).shifts[0].sentAt).toBe(new Date(NOW + 300 * MIN).toISOString());
+    expect(form(s).shifts.find((x) => x.shift === 'day')!.sentAt).toBe(new Date(NOW + 300 * MIN).toISOString());
     // 같은 수를 다시 보내도 보낸 시각은 그 시점으로 바뀐다
     adminAction(s, NOW + 7 * MIN, { type: 'sendNeed', factoryId: 'f1', date: D, shifts: { day: { W: 5 } } });
-    expect(form(s).shifts[0].sentAt).toBe(new Date(NOW + 307 * MIN).toISOString());
-    expect(sentOf(s).at).toBe(form(s).shifts[0].sentAt);
+    expect(form(s).shifts.find((x) => x.shift === 'day')!.sentAt).toBe(new Date(NOW + 307 * MIN).toISOString());
+    expect(sentOf(s).at).toBe(form(s).shifts.find((x) => x.shift === 'day')!.sentAt);
   });
 
   it('입력 창은 보내기 전에는 비어 있고, 보낸 뒤에는 보낸 값으로 채워져 나온다', () => {
     const s = seedRaw();
     const v = form(s);
     expect(v).toMatchObject({ factoryId: 'f1', factory: '1공장', date: D });
-    expect(v.shifts.map((x) => x.shift)).toEqual(['day', 'night']);
+    expect(v.shifts.map((x) => x.shift)).toEqual(['night', 'day']); // 야간이 먼저 나온다
     for (const x of v.shifts) {
       expect(x).toMatchObject({ sentAt: null, placed: false });
       expect(x.groups.map((g) => g.group)).toEqual(['M', 'W']); // 반장 · OP 는 적지 않는다
@@ -1008,7 +1008,9 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(sentOf(s).at).toBe(sent.at);
     expect([cell(s, 0, 'M').fresh, cell(s, 0, 'W').fresh, cell(s, 0, 'W').need]).toEqual([false, false, w0 - 2]);
     // 입력 창에도 보낸 값과 보낸 시각이 나온다
-    const day = form(s).shifts[0], night = form(s).shifts[1];
+    // 화면에는 야간 → 주간 순서로 나온다
+    expect(form(s).shifts.map((x) => x.shift)).toEqual(['night', 'day']);
+    const night = form(s).shifts[0], day = form(s).shifts[1];
     expect(day.sentAt).toBeTruthy();
     expect(day.groups.find((g) => g.group === 'W')!.need).toBe(w0 - 2);
     expect(night.sentAt).toBeTruthy(); // 수가 같아도 보냈다는 기록은 남는다
@@ -1088,7 +1090,7 @@ describe('반장이 먼저 인원수를 보낸다: 보낸 수가 관리자 「�
     expect(() => send(s, {})).toThrow('보낼 인원수를 입력하세요');
     send(s, { day: { W: 5 } }, addDays(D, 3)); // 앞날은 미리 보낼 수 있다
     expect(groupNeed(s, 'f1', addDays(D, 3), 'day', 'W')).toBe(5);
-    expect(form(s, addDays(D, 3)).shifts[0].sentAt).toBeTruthy();
+    expect(form(s, addDays(D, 3)).shifts.find((x) => x.shift === 'day')!.sentAt).toBeTruthy();
   });
 });
 

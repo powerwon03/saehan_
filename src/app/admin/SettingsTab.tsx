@@ -83,7 +83,7 @@ export default function SettingsTab({ act, refresh, say, me }: TabProps) {
       <div className="card panel" style={{ marginTop: 16 }}>
         <h2>교대 달력</h2>
         <div className="form-grid cols-3">
-          <label style={{ gridColumn: 'span 2' }}>교대 주기 — 하루에 한 글자: D 주간 · N 야간 · O 휴무 (지금 {s.cyclePattern.length}일 주기)
+          <label style={{ gridColumn: 'span 2' }}>교대 주기 — 하루에 한 글자: N 야간 · D 주간 · O 휴무 (지금 {s.cyclePattern.length}일 주기)
             <input value={s.cyclePattern} onChange={(e) => setS({ ...s, cyclePattern: e.target.value.toUpperCase() })} style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: 2 }} />
           </label>
           <span />
@@ -105,9 +105,9 @@ export default function SettingsTab({ act, refresh, say, me }: TabProps) {
               <tr><th /><th />{d.calendar[0]?.days.map((x: Any) => <th key={x.date}>{md(x.date)}<br />{WEEKDAY[dow(x.date)]}</th>)}</tr>
             </thead>
             <tbody>
-              {d.calendar.flatMap((c: Any) => (['day', 'night'] as const).map((sh) => (
+              {d.calendar.flatMap((c: Any) => (['night', 'day'] as const).map((sh) => (
                 <tr key={c.factoryId + sh}>
-                  {sh === 'day' && <th rowSpan={2}>{c.name}</th>}
+                  {sh === 'night' && <th rowSpan={2}>{c.name}</th>}
                   <th>{sh === 'day' ? '주간' : '야간'}</th>
                   {c.days.map((x: Any) => <td key={x.date}>{x[sh].map((k: string) => CREW_LABEL[k as 'A']).join(', ') || '-'}</td>)}
                 </tr>

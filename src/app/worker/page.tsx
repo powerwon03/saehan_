@@ -171,7 +171,7 @@ export default function Worker() {
               <button key={x.date} className={`wd ${cls}`} onClick={() => { setPick(x.date); setWhy(''); }}>
                 <span className="dw">{i === 0 ? t('todayMark') : ''}</span>
                 <span className="dn">{i === 0 || x.date.slice(8) === '01' ? md(x.date) : +x.date.slice(8)}</span>
-                <span className="ds">{x.avail ? [x.availDay ? `✓${t('day')}` : '', x.availNight ? `✓${t('night')}` : ''].filter(Boolean).join('\n') : [mark, leaveTag(x)].filter(Boolean).join('\n')}</span>
+                <span className="ds">{x.avail ? [x.availNight ? `✓${t('night')}` : '', x.availDay ? `✓${t('day')}` : ''].filter(Boolean).join('\n') : [mark, leaveTag(x)].filter(Boolean).join('\n')}</span>
               </button>
             );
           })}
@@ -190,7 +190,7 @@ export default function Worker() {
               <>
                 <div className="w-label">{t('subApply')}</div>
                 <div className="w-sub-row">
-                  {(['day', 'night'] as const).map((sh) => {
+                  {(['night', 'day'] as const).map((sh) => {
                     const on = sh === 'day' ? picked.availDay : picked.availNight;
                     return (
                       <button key={sh} className={`${sh}${on ? ' on' : ''}`} aria-pressed={!!on} disabled={busy}
@@ -331,7 +331,7 @@ export default function Worker() {
               <span className="ds">{x.avail ? t('availMark') : mark}</span>
               <span className="df">{x.status === 'work'
                 ? [factory(x.factoryId, x.factory), x.sub ? t('subWork') : ''].filter(Boolean).join('\n')
-                : x.avail ? [x.availDay ? t('day') : '', x.availNight ? t('night') : ''].filter(Boolean).join('\n') : ''}</span>
+                : x.avail ? [x.availNight ? t('night') : '', x.availDay ? t('day') : ''].filter(Boolean).join('\n') : ''}</span>
             </div>
           );
         })}
