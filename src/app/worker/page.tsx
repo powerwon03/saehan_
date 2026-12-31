@@ -9,7 +9,6 @@ import { md } from '@/lib/labels';
 
 type View =
   | { k: 'home' }
-  | { k: 'leave' }
   | { k: 'history' }
   | { k: 'sub' }
   | { k: 'password' }
@@ -105,44 +104,6 @@ export default function Worker() {
           <button className="w-btn outline" disabled={busy} onClick={() => send({ type: 'undo' }, () => setView({ k: 'done', msg: 'undone' }))}>{t('undo')}</button>
         )}
         <button className="w-btn primary" onClick={home}>{t('home')}</button>
-        {error}
-      </div>
-    );
-  }
-
-  if (view.k === 'leave') {
-    return (
-      <div className="w-wrap">
-        {top}
-        <h1 className="w-title">{t('leave')}</h1>
-        <div className="w-label">{t('leavePick')}</div>
-        <div className="w-days">
-          {v.leaveDays.map((x: Any) => {
-            const asked = x.status === 'pending' || x.status === 'approved';
-            return (
-              <button key={x.date} disabled={!x.shift || asked} className={pick === x.date ? 'sel' : ''} onClick={() => setPick(x.date)}>
-                <span className="dn">{+x.date.slice(8)}</span>
-                <span className="dw">{weekday(lang, dow(x.date))}</span>
-                <span className="ds">{asked ? t('pending') : x.shift ? t(x.shift) : '-'}</span>
-              </button>
-            );
-          })}
-        </div>
-        {pick && (
-          <>
-            <div className="w-label">{t('leaveWhy')}</div>
-            <div className="w-why">
-              {WHY.map(([kind, key]) => (
-                <button key={kind} className={why === kind ? 'sel' : ''} onClick={() => setWhy(kind)}>{t(key)}</button>
-              ))}
-            </div>
-          </>
-        )}
-        <button className="w-btn primary" disabled={!pick || !why || busy}
-          onClick={() => send({ type: 'leave', date: pick, kind: why }, () => { setPick(null); setWhy(''); setView({ k: 'done', msg: 'leaveSent', sub: 'leaveSentSub' }); })}>
-          {pick ? (why ? `${fmt(pick)} ${t('leaveSend')}` : t('leaveWhy')) : t('leavePick')}
-        </button>
-        <button className="w-btn outline" onClick={home}>{t('home')}</button>
         {error}
       </div>
     );
@@ -339,7 +300,6 @@ export default function Worker() {
       <button className="w-btn primary two" onClick={() => { setPick(null); setWhy(''); setView({ k: 'sub' }); }}>
         <span>{t('monthView')}</span><small>{t('monthViewSub')}</small>
       </button>
-      <button className="w-btn outline" onClick={() => setView({ k: 'leave' })}>{t('leave')}</button>
       {error}
       {v.leaves.length > 0 && (
         <div className="w-leaves">

@@ -654,16 +654,10 @@ export function workerView(s: State, now: number, personId: string) {
     // 오늘 이후의 내 휴무 신청
     leaves: s.leaves.filter((l) => l.personId === p.id && l.date >= todayDate)
       .sort((a, b) => (a.date < b.date ? -1 : 1)).map((l) => ({ id: l.id, date: l.date, status: l.status, kind: l.kind })),
-    leaveDays: Array.from({ length: 14 }, (_, i) => {
-      const d = addDays(todayDate, i + 1);
-      const l = s.leaves.find((x) => x.personId === p.id && x.date === d && x.status !== 'rejected')
-        ?? s.leaves.find((x) => x.personId === p.id && x.date === d);
-      return { date: d, shift: scheduledShift(s, p, d), leaveId: l?.id ?? null, status: l?.status ?? null };
-    }),
     months,
     weekHours: weekHours(s, p, todayDate),
-    // 앞으로 2주 근무표(메인 화면)와 앞으로 한 달 달력(대체 근무 신청 창): 주간 · 야간 · 쉬는 날과 출근할 공장
-    week: Array.from({ length: 14 }, (_, i) => dayInfo(addDays(todayDate, i))),
+    // 앞으로 1주 근무표(메인 화면)와 앞으로 한 달 달력(한 달 근무표 창): 야간 · 주간 · 쉬는 날과 출근할 공장
+    week: Array.from({ length: 7 }, (_, i) => dayInfo(addDays(todayDate, i))),
     cal: Array.from({ length: AVAIL_DAYS + 1 }, (_, i) => dayInfo(addDays(todayDate, i))),
   };
 }

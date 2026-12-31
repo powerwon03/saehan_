@@ -537,9 +537,9 @@ describe('대체 근무 신청(쉬는 날에 주간 · 야간 나올 수 있다�
     // 주간도 신청하면 주간 사람 찾기 맨 앞에 나온다
     workerAction(s, NOW, last, { type: 'avail', date: D, shift: 'day', on: true });
     expect(recommend(s, { ...slot, postId: W })[0]).toMatchObject({ personId: last, avail: true });
-    // 근무자 화면: 2주 근무표에 교대별로 표시되고, 신청 창에는 앞으로 한 달의 쉬는 날만 나온다
+    // 근무자 화면: 1주 근무표에 교대별로 표시되고, 신청 창에는 앞으로 한 달의 쉬는 날만 나온다
     const v = workerView(s, NOW, last)!;
-    expect(v.week).toHaveLength(14);
+    expect(v.week).toHaveLength(7);
     expect(v.week[0]).toMatchObject({ date: D, avail: true, availDay: true, availNight: true });
     // 신청 창 달력: 오늘부터 한 달, 근무일과 쉬는 날이 모두 나오고 쉬는 날만 누를 수 있다
     expect(v.cal).toHaveLength(31);
@@ -607,7 +607,7 @@ describe('근무자 화면', () => {
     const s = seedDemo();
     const p = s.people.find((x) => x.factoryId === 'f1' && x.crew === 'A' && x.role === '검사원')!;
     const week = workerView(s, NOW, p.id)!.week;
-    expect(week).toHaveLength(14);
+    expect(week).toHaveLength(7);
     for (const [i, d] of week.entries()) {
       expect(d.date).toBe(addDays(D, i));
       expect(d.shift).toBe(scheduledShift(s, p, d.date));
